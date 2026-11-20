@@ -1,4 +1,4 @@
-import { Activity, FileSearch, Gauge, LifeBuoy, Rocket, ShieldCheck, Store } from "lucide-react";
+import { Activity, FileSearch, Gauge, LifeBuoy, Rocket, ShieldCheck, Store, UserCheck } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { NavLink } from "react-router-dom";
 import { api } from "../lib/api";
@@ -7,6 +7,7 @@ const NAV = [
   { to: "/", label: "Command Center", icon: Gauge, end: true },
   { to: "/runs", label: "Runs", icon: Activity },
   { to: "/cases", label: "Cases", icon: FileSearch },
+  { to: "/review", label: "Review", icon: UserCheck },
   { to: "/launch", label: "Launch", icon: Rocket },
 ];
 

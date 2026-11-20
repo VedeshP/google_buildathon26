@@ -16,7 +16,9 @@ import asyncpg
 from saakshi.core.schema import CaseFile, InputRecord
 from saakshi.core.signing import GENESIS, Signer, seal
 from saakshi.store.base import InputFactory, Store
-from saakshi.store.models import Dispute, Investigation, Run, RunEvent
+from datetime import datetime
+
+from saakshi.store.models import Dispute, Investigation, Review, Run, RunEvent
 
 SCHEMA_SQL = Path(os.environ.get("SCHEMA_SQL", Path(__file__).resolve().parents[2] / "infra" / "schema.sql"))
 
@@ -121,6 +123,10 @@ class PostgresStore(Store):
         row = await self.pool.fetchval("SELECT body FROM pending_cases WHERE case_id=$1", case_id)
         return CaseFile.model_validate_json(row) if row else None
 
+    async def list_pending(self, older_than: datetime) -> list[CaseFile]:
+        rows = await self.pool.fetch("SELECT body FROM pending_cases WHERE created_at < $1", older_than)
+        return [CaseFile.model_validate_json(r["body"]) for r in rows]
+
     async def seal_and_append(self, case: CaseFile, signer: Signer) -> CaseFile:
         async with self.pool.acquire() as con, con.transaction():
             await con.execute("SELECT pg_advisory_xact_lock(hashtext($1))", "chain:" + case.agent_id)
@@ -173,6 +179,34 @@ class PostgresStore(Store):
         rows = await self.pool.fetch(
             "SELECT body FROM investigations WHERE case_id=$1 ORDER BY created_at", case_id)
         return [Investigation.model_validate_json(r["body"]) for r in rows]
+
+    async def add_review(self, r: Review) -> None:
+        await self.pool.execute(
+            """INSERT INTO reviews (review_id, case_id, run_id, action, fingerprint, consumed_by, created_at, body)
+               VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb)""",
+            r.review_id, r.case_id, r.run_id, r.action, r.fingerprint, r.consumed_by, r.created_at, _j(r))
+
+    async def list_reviews(self, case_id: str | None = None, run_id: str | None = None) -> list[Review]:
+        q, args = "SELECT body, consumed_by FROM reviews WHERE TRUE", []
+        if case_id:
+            args.append(case_id)
+            q += f" AND case_id=${len(args)}"
+        if run_id:
+            args.append(run_id)
+            q += f" AND run_id=${len(args)}"
+        rows = await self.pool.fetch(q + " ORDER BY created_at", *args)
+        out = []
+        for row in rows:
+            r = Review.model_validate_json(row["body"])
+            r.consumed_by = row["consumed_by"]
+            out.append(r)
+        return out
+
+    async def consume_review(self, review_id: str, case_id: str) -> bool:
+        got = await self.pool.fetchval(
+            "UPDATE reviews SET consumed_by=$2 WHERE review_id=$1 AND consumed_by IS NULL RETURNING review_id",
+            review_id, case_id)
+        return got is not None
 
     async def save_dispute(self, d: Dispute) -> None:
         await self.pool.execute(

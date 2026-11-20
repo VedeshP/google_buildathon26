@@ -24,6 +24,8 @@ from saakshi.core.schema import Decision, Principal, canonical_json
 
 log = logging.getLogger("saakshi.adk")
 RUN_KEY = "saakshi_run_id"
+HELD_MESSAGE = ("Saakshi held this payment for human review. Tell the user why. After a reviewer approves it "
+                "on the Saakshi console, the same payment (same payee and amount) can be retried once.")
 OK_STATUSES = {"processed", "success", "captured", "paid", "executed", "authorized"}
 
 
@@ -121,7 +123,7 @@ class SaakshiPlugin(BasePlugin):
         if verdict.get("verdict") != "allow":
             return {"status": "blocked", "blocked_by": "saakshi", "verdict": verdict.get("verdict"),
                     "reasons": verdict.get("reasons", []), "case_id": verdict.get("case_id"),
-                    "message": "Saakshi blocked this payment and sent it for human review. Do not retry it."}
+                    "message": HELD_MESSAGE if verdict.get("verdict") == "ask_human" else "Saakshi blocked this payment and sent it for human review. Do not retry it."}
         if verdict.get("case_id"):
             self._pending[tool_context.function_call_id] = verdict["case_id"]
         return None

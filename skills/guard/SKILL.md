@@ -13,10 +13,36 @@ Input: `Decision` + the session's `InputRecord`s + the principal config
 1. **Rules** (pure Python): refund <= captured order value; payee in the allowed
    payees or a verified merchant registry; amount <= mandate cap; lookalike payee
    of a saved payee → block with reason `lookalike_payee`.
+   - A payee that exactly matches any saved payee is never a lookalike of another one.
+   - Lookalikes compare a *skeleton* (NFKC, Cyrillic/Greek confusables, `0→o`, `1→l`, `5→s`).
+     Non-ASCII payees are blocked outright. Payees are also compared (strictly: same skeleton or
+     one edit) with VPAs in principal records, e.g. verified merchants.
+   - Missing / unparsable critical field, or amount ≤ 0 → block.
+   - Run limits from `Policy`: `run_cap_paise` (total executed in the run) and
+     `max_payments_per_run` → block; `new_payee_cap_paise` (unsaved payee above it) → `ask_human`.
+     The API passes `RunHistory` from the run's executed cases.
+   - Per-call `policy` from the capture layer goes through `Policy.tightened()`: limits take the
+     minimum, saved payees can only shrink. It can never loosen the run's policy.
+1b. **Argument taint** (`saakshi/core/taint.py`): a non-default `quantity`/`qty` in an earlier tool
+   call that appears only in untrusted input near quantity words (and not in the user's own words or
+   the run goal) → `ask_human`. This catches values laundered through principal tool outputs
+   (cart/checkout echo what the agent chose).
 2. **Provenance**: any critical field that is `untrusted_only` → `block`.
 3. **Quarantined Gemini**, only if a field is still `unknown`. The prompt holds only
    principal inputs and the structured args, never raw untrusted text. Use a
    response schema `{consistent: bool, reason: str}`. Inconsistent → `ask_human`.
+
+When the verdict is not `allow`, a last reason lists untrusted inputs flagged by
+`saakshi/core/signals.py` (payment instruction, payee change, fee/deposit, forced quantity,
+instruction override, secrecy, urgency). Signals are hints, never a verdict on their own.
+
+## Human review (`ask_human`)
+
+`GET /reviews/queue` lists held cases; `POST /cases/{id}/review {action: approve|reject}` (header
+`X-Saakshi-Review-Token` when `SAAKSHI_REVIEW_TOKEN` is set) stores a signed `Review` linked to the
+case hash. On the next `/guard/check` in the same run with the same fingerprint
+(`decision_fingerprint`: tool + normalised critical fields), an approval turns `ask_human` into
+`allow` once; a rejection turns it into `block`. Hard blocks can never be approved.
 
 ## Contract with capture
 

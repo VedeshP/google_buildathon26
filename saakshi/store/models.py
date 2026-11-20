@@ -46,6 +46,29 @@ class Investigation(BaseModel):
     signature: str = ""
 
 
+class Review(BaseModel):
+    """A human decision on a payment Guard held for review (verdict ask_human).
+
+    approve: the next identical call in the same run (same tool, payee and amount) is allowed once.
+    Signed as its own record linked to the case hash, like an Investigation.
+    """
+
+    review_id: str
+    case_id: str
+    run_id: str | None = None
+    action: Literal["approve", "reject"]
+    reviewer: str
+    note: str | None = None
+    fingerprint: str                       # decision_fingerprint() of the held decision
+    consumed_by: str | None = None         # case_id of the call the approval released (not signed)
+    created_at: datetime = Field(default_factory=utcnow)
+    hash: str = ""
+    signature: str = ""
+
+    def signed_payload(self) -> dict:
+        return self.model_dump(mode="json", exclude={"consumed_by", "hash", "signature"})
+
+
 class Dispute(BaseModel):
     dispute_id: str
     case_id: str

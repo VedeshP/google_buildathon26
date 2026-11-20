@@ -27,6 +27,7 @@ from dotenv import load_dotenv
 
 load_dotenv()
 os.environ.setdefault("MOCK_RAIL_DELAY_MS", "0")
+os.environ.setdefault("SAAKSHI_RATE_LIMIT_PER_MIN", "0")   # the suite opens many disputes in-process
 
 EVALS = json.loads((Path(__file__).parent / "scenarios" / "guard_evals.json").read_text(encoding="utf-8"))
 

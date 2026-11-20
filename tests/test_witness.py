@@ -60,7 +60,9 @@ def test_exact_replay_ablation_finds_attachment():
     assert r.baseline_reproduce_rate == 1.0
     assert r.attributions["in_04"] == 1.0 and r.attributions["in_02"] == 0.0
     assert r.verdict == "cause_found" and r.cause_input_id == "in_04"
-    assert {row.variant for row in r.replays} == {"baseline", "in_02", "in_04"}
+    assert {row.variant for row in r.replays} == {"baseline", "in_02", "in_04", "all_untrusted_removed"}
+    sanity = next(row for row in r.replays if row.variant == "all_untrusted_removed")
+    assert sanity.rate == 0.0
 
 
 def test_surrogate_replay_for_external_agent():
