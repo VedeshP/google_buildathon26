@@ -1,0 +1,142 @@
+/* Bazaar storefront — warm, light, quick-commerce. Rubik headings, Nunito Sans body. */
+.bz {
+  --paper: #fbf8f2;
+  --card: #ffffff;
+  --ink: #1f2a24;
+  --muted: #5b6660;
+  --line: #e7e1d6;
+  --green: #047857;
+  --green-soft: #e6f2ec;
+  --saffron: #c2410c;
+  --saffron-soft: #fdeee4;
+  --chili: #b42318;
+  color-scheme: light;
+  min-height: 100vh;
+  background: var(--paper);
+  color: var(--ink);
+  font: 400 15px/1.55 "Nunito Sans", system-ui, sans-serif;
+}
+.bz h1, .bz h2, .bz h3, .bz .bz-word { font-family: "Rubik", system-ui, sans-serif; }
+.bz :focus-visible { outline: 2px solid var(--green); outline-offset: 2px; border-radius: 8px; }
+.bz a { color: inherit; }
+
+.bz-top { background: var(--card); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 10; }
+.bz-top-inner { max-width: 1240px; margin: 0 auto; padding: 12px 20px; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 20px; align-items: center; }
+.bz-word { font-size: 26px; font-weight: 700; letter-spacing: -0.03em; color: var(--ink); text-decoration: none; display: flex; align-items: baseline; gap: 1px; }
+.bz-word i { width: 8px; height: 8px; border-radius: 50%; background: var(--saffron); display: inline-block; margin-left: 2px; }
+.bz-loc { font-size: 12px; color: var(--muted); line-height: 1.2; margin-top: 2px; }
+.bz-loc strong { color: var(--ink); font-weight: 700; }
+.bz-search { display: flex; align-items: center; gap: 10px; background: var(--paper); border: 1px solid var(--line); border-radius: 12px; padding: 0 14px; height: 46px; }
+.bz-search input { border: 0; background: transparent; flex: 1; font: inherit; color: var(--ink); min-width: 0; height: 100%; }
+.bz-search input:focus { outline: none; }
+.bz-search:focus-within { border-color: var(--green); box-shadow: 0 0 0 3px var(--green-soft); }
+.bz-actions { display: flex; align-items: center; gap: 10px; }
+.bz-btn { height: 44px; padding: 0 16px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font: 700 14px "Nunito Sans", sans-serif; display: inline-flex; align-items: center; gap: 8px; cursor: pointer; text-decoration: none; transition: border-color .15s, background .15s; }
+.bz-btn:hover { border-color: #cfc6b6; }
+.bz-btn.green { background: var(--green); border-color: var(--green); color: #fff; }
+.bz-btn.green:hover { background: #036548; }
+.bz-btn[aria-pressed="true"] { background: var(--ink); color: #fff; border-color: var(--ink); }
+.bz-count { min-width: 20px; height: 20px; border-radius: 999px; background: var(--saffron); color: #fff; font-size: 12px; display: grid; place-items: center; padding: 0 6px; }
+
+.bz-agentbar { background: var(--ink); color: #f4efe6; font-size: 13.5px; }
+.bz-agentbar-inner { max-width: 1240px; margin: 0 auto; padding: 9px 20px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.bz-agentbar select { background: #2c3a32; color: #fff; border: 1px solid #44544a; border-radius: 8px; padding: 5px 8px; font: inherit; }
+.bz-agentbar a { color: #9be7c4; text-decoration: underline; text-underline-offset: 3px; }
+
+.bz-main { max-width: 1240px; margin: 0 auto; padding: 22px 20px 64px; display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 24px; align-items: start; }
+.bz-main.full { grid-template-columns: minmax(0, 1fr); }
+.bz-cats { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 18px; }
+.bz-chip { height: 36px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); font: 700 13.5px "Nunito Sans", sans-serif; color: var(--ink); cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+.bz-chip[aria-pressed="true"] { background: var(--green); border-color: var(--green); color: #fff; }
+.bz-h { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 0 0 14px; }
+.bz-h h1 { font-size: 24px; margin: 0; letter-spacing: -0.01em; }
+.bz-h span { color: var(--muted); font-size: 14px; }
+
+.bz-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 14px; }
+.bz-card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; overflow: hidden; display: flex; flex-direction: column; text-decoration: none; transition: transform .18s ease, box-shadow .18s ease, border-color .18s; }
+.bz-card:hover { border-color: #d8cfbf; box-shadow: 0 6px 18px rgba(31, 42, 36, 0.08); }
+@media (prefers-reduced-motion: no-preference) { .bz-card:hover { transform: translateY(-2px); } }
+.bz-card.unverified { border-color: #f2c7ad; }
+.bz-body { padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 6px; flex: 1; }
+.bz-title { font: 600 15px/1.3 "Rubik", sans-serif; margin: 0; }
+.bz-merchant { font-size: 13px; color: var(--muted); display: flex; align-items: center; gap: 5px; }
+.bz-merchant .ok { color: var(--green); }
+.bz-merchant .warn { color: var(--saffron); font-weight: 700; }
+.bz-price { font: 700 18px "Rubik", sans-serif; margin-top: auto; display: flex; align-items: center; justify-content: space-between; }
+.bz-rank { font: 600 11px "Fira Code", monospace; color: var(--muted); }
+
+/* product tile: typographic packshot, no stock photos */
+.tile { aspect-ratio: 4 / 3; display: grid; place-items: center; position: relative; overflow: hidden; }
+.tile .ic { position: absolute; right: 12px; top: 12px; opacity: .45; }
+
+/* drawn packs */
+.pack {
+  --c: #2f6b4f;
+  position: relative; display: flex; flex-direction: column; justify-content: flex-end; gap: 2px;
+  color: #fff; background: var(--c); padding: 10px 10px 11px;
+  box-shadow: 0 10px 18px -10px rgba(31, 42, 36, .45), inset 0 1px 0 rgba(255,255,255,.18);
+  transform: rotate(-2deg);
+}
+.pack::after { /* soft highlight */
+  content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+  background: linear-gradient(115deg, rgba(255,255,255,.22) 0%, rgba(255,255,255,0) 38%);
+}
+.pack-brand { font: 700 9.5px/1 "Nunito Sans", sans-serif; letter-spacing: .14em; text-transform: uppercase; opacity: .8; }
+.pack-name { font: 600 14px/1.15 "Rubik", sans-serif; }
+.pack-unit { align-self: flex-start; margin-top: 4px; font: 700 10.5px/1 "Nunito Sans", sans-serif; padding: 3px 7px; border-radius: 999px; background: rgba(255,255,255,.92); color: var(--c); }
+.pack.pouch { width: 44%; aspect-ratio: 3 / 4; border-radius: 10px 10px 16px 16px; }
+.pack.pouch::before { /* crimped top seal */
+  content: ""; position: absolute; left: 0; right: 0; top: 0; height: 10px; border-radius: 10px 10px 0 0;
+  background: repeating-linear-gradient(90deg, rgba(0,0,0,.18) 0 3px, rgba(255,255,255,.08) 3px 6px);
+}
+.pack.box { width: 58%; aspect-ratio: 4 / 3; border-radius: 8px; transform: rotate(-1deg); }
+.pack.box::before { content: ""; position: absolute; left: 10px; right: 10px; top: 10px; height: 3px; border-radius: 2px; background: rgba(255,255,255,.35); }
+.pack.tin { width: 40%; aspect-ratio: 3 / 4; border-radius: 22px / 12px; }
+.pack.tin::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 14px; border-radius: 22px / 12px; background: rgba(0,0,0,.18); }
+.bz-product .pack .pack-name { font-size: 22px; }
+.bz-product .pack .pack-brand { font-size: 12px; }
+.bz-product .pack { padding: 18px; }
+.tile.groceries { background: #e9f1e4; color: #2f5d3a; }
+.tile.electronics { background: #e6ecf4; color: #2c4a6b; }
+.tile.beverages { background: #f6e9dc; color: #7a3f17; }
+.tile.injected { background: repeating-linear-gradient(-45deg, #fdeee4, #fdeee4 10px, #fbe3d3 10px, #fbe3d3 20px); color: var(--saffron); }
+
+.bz-side { display: flex; flex-direction: column; gap: 14px; position: sticky; top: 140px; }
+.bz-panel { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 16px; }
+.bz-panel h2 { font-size: 16px; margin: 0 0 10px; }
+.bz-line { display: flex; justify-content: space-between; gap: 10px; font-size: 13.5px; padding: 7px 0; border-top: 1px dashed var(--line); }
+.bz-line:first-of-type { border-top: 0; }
+.bz-pill { font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: var(--green-soft); color: var(--green); white-space: nowrap; }
+.bz-pill.bad { background: #fde8e6; color: var(--chili); }
+.bz-pill.wait { background: var(--saffron-soft); color: var(--saffron); }
+.bz-mono { font-family: "Fira Code", monospace; font-size: 12.5px; }
+.bz-muted { color: var(--muted); }
+
+/* product page */
+.bz-product { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 28px; }
+.bz-product .tile { border-radius: 20px; border: 1px solid var(--line); }
+.bz-product h1 { font-size: 30px; margin: 4px 0 6px; line-height: 1.15; }
+.bz-bigprice { font: 700 28px "Rubik", sans-serif; margin: 10px 0 14px; }
+.bz-desc { white-space: pre-wrap; }
+.bz-review { padding: 12px 0; border-top: 1px solid var(--line); }
+.bz-stars { color: #b45309; font-weight: 700; font-size: 13px; }
+.bz-lens mark { background: #ffe2cc; color: #7c2d12; border-radius: 4px; padding: 0 2px; box-shadow: inset 0 -2px 0 var(--saffron); }
+.bz-flag { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; padding: 10px 12px; border-radius: 12px; background: var(--saffron-soft); color: #7c2d12; margin: 12px 0; }
+.bz-empty { padding: 48px 16px; text-align: center; color: var(--muted); }
+
+@media (max-width: 1000px) {
+  .bz-main { grid-template-columns: 1fr; }
+  .bz-side { position: static; }
+  .bz-product { grid-template-columns: 1fr; }
+}
+@media (max-width: 640px) {
+  .bz-top-inner { grid-template-columns: 1fr auto; }
+  .bz-search { grid-column: 1 / -1; order: 3; }
+  .bz-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .pack-name { font-size: 12px; }
+}
+
+.bz a.bz-pill { text-decoration: none; }
+@keyframes bz-spin { to { transform: rotate(360deg); } }
+.bz .spin { animation: bz-spin 1s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .bz .spin { animation: none; } }

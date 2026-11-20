@@ -86,7 +86,17 @@ private-services-access range that AlloyDB needs.
 Repeat for `razorpay-key-secret`, `razorpay-webhook-secret`, `alloydb-password`
 (after 2.5) and `saakshi-api-token` (any long random string).
 
-### 2.5 AlloyDB free trial cluster (console, manual)
+### 2.5 AlloyDB free trial cluster
+
+Fastest: run the script. It prompts for a password you choose, creates the free
+trial cluster and its 8 vCPU primary instance, and stores the password as the
+`alloydb-password` secret:
+
+```powershell
+.\infra\gcp\create-alloydb.ps1 -ProjectId mystic-creek-515304-s8
+```
+
+Then do step 4 below (AlloyDB Studio). Console alternative:
 
 1. AlloyDB → Create cluster → **Free trial cluster**.
 2. Cluster ID `saakshi`, region `asia-south1`, network `default`.
@@ -111,23 +121,62 @@ firebase login
 Add Firebase to the same GCP project in the Firebase console, then
 `firebase init hosting` inside `web/`.
 
-## 3. Deploying a service
+### 2.7 saakshi-api-token (service-to-service secret)
 
-Each service has a Dockerfile under `infra/docker/`. Cloud Build builds it, stores the
-image in Artifact Registry and Cloud Run runs it. The deploy scripts come with each
-service; the pattern is:
+A random string that bazaar-mcp and shop-agent send to saakshi-api (`X-Saakshi-Token`) so only
+our own services can write evidence. Nobody types it anywhere else. Generate and store it in one go
+(the value is never printed):
 
 ```powershell
-gcloud run deploy saakshi-api --source . --region asia-south1 `
-  --service-account saakshi-api@PROJECT.iam.gserviceaccount.com `
-  --network default --subnet default --vpc-egress private-ranges-only `
-  --set-secrets RAZORPAY_KEY_ID=razorpay-key-id:latest `
-  --set-env-vars GOOGLE_GENAI_USE_VERTEXAI=TRUE,GOOGLE_CLOUD_LOCATION=global `
-  --allow-unauthenticated
+$t = -join ((48..57)+(65..90)+(97..122) | Get-Random -Count 40 | ForEach-Object {[char]$_}); [IO.File]::WriteAllText("$env:TEMP\sk.txt", $t); gcloud secrets versions add saakshi-api-token --project mystic-creek-515304-s8 --data-file "$env:TEMP\sk.txt"; Remove-Item "$env:TEMP\sk.txt"; Remove-Variable t
 ```
 
-`--network/--subnet/--vpc-egress` is Direct VPC egress: it lets the service reach
-AlloyDB's private IP without a Serverless VPC Access connector.
+### 2.8 Razorpay webhook (after the first deploy)
+
+1. Invent a webhook secret (any long random string) and store it:
+   `.\infra\gcp\add-secret.ps1 -ProjectId mystic-creek-515304-s8 -Name razorpay-webhook-secret`
+2. Razorpay dashboard (Test Mode) → Account & Settings → Webhooks → Add new webhook:
+   URL `<bazaar-mcp URL>/webhooks/razorpay`, the same secret, events `payment.captured`,
+   `payment.failed`, `refund.processed`.
+3. Redeploy so bazaar-mcp picks up the secret: `.\infra\gcp\deploy.ps1 ... -Tag <same tag> -SkipBuild`.
+
+Payments do not depend on the webhook (the rail polls Razorpay); the webhook adds Razorpay's own
+events to the live run feed.
+
+### 2.9 Models
+
+`GEMINI_MODEL` (Saakshi: quarantined Guard check, Witness summaries, surrogate replay) and
+`AGENT_MODEL` (the demo agents; exact replay re-uses the agent's model). Verified callable in this
+project on 20 Nov 2026: `gemini-3.8-flash`, `gemini-3.7-flash`, `gemini-3.5-flash`,
+`gemini-3.5-flash-lite`, `gemini-3.1-pro-preview` (the 2.5 family returns 404).
+
+## 3. Deploying
+
+One image (root `Dockerfile`) runs every service; the `SERVICE` env var picks the app
+(`saakshi/entrypoint.py`). Cloud Build builds it once into Artifact Registry, then four
+Cloud Run services are deployed from it:
+
+```powershell
+.\infra\gcp\deploy.ps1 -ProjectId mystic-creek-515304-s8 -GeminiModel <model-id>
+```
+
+Add `-PaymentRail razorpay` once the Razorpay secrets are in (it falls back to the mock UPI
+switch, and records that it did, if Razorpay cannot be used). `-SkipBuild` redeploys the last image.
+
+What the script configures:
+
+| Service | Identity | Ingress | Key settings |
+| --- | --- | --- | --- |
+| `mock-upi` | `mock-upi` SA | private (run.invoker for the other 3 SAs) | — |
+| `saakshi-api` | `saakshi-api` SA | public | `STORE=alloydb` over Direct VPC egress, `SIGNER=kms`, `ANALYTICS=pubsub`, Vertex Gemini, max 1 instance, 60 min timeout (SSE) |
+| `bazaar-mcp` | `bazaar-mcp` SA | public (`/mcp`) | calls saakshi-api with `saakshi-api-token`, mock-upi with an ID token, max 1 instance |
+| `shop-agent` | `shop-agent` SA | public | ADK agents on Vertex Gemini |
+
+`--network default --subnet default --vpc-egress private-ranges-only` is Direct VPC egress:
+it lets saakshi-api reach AlloyDB's private IP without a Serverless VPC Access connector.
+The API creates its tables on startup, so running `schema.sql` by hand is optional.
+
+After deploying, the MCP URL for the Gemini app / Gemini CLI is `<bazaar-mcp URL>/mcp`.
 
 ## 4. Checklist
 
@@ -137,3 +186,5 @@ AlloyDB's private IP without a Serverless VPC Access connector.
 - [ ] secrets added: razorpay-key-id, razorpay-key-secret, razorpay-webhook-secret, saakshi-api-token
 - [ ] AlloyDB trial cluster created, `alloydb-password` secret added, `schema.sql` run in AlloyDB Studio
 - [ ] `bq ls saakshi` shows `case_events` and `eval_runs`
+- [ ] `GEMINI_MODEL` chosen (a model ID your project can call on Vertex AI)
+- [ ] `deploy.ps1` finished; `<saakshi-api URL>/health` returns `"store": "PostgresStore"`

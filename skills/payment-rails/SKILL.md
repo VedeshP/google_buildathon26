@@ -11,7 +11,10 @@ description: The PaymentRail interface and its adapters (mock UPI switch, Razorp
 - `refund(payment_id, amount_paise)`.
 - `payout(vpa, amount_paise, purpose, idempotency_key)`: money to any VPA.
 
-`PAYMENT_RAIL=mock|razorpay|cashfree` picks the adapter. Guard always runs first;
+`PAYMENT_RAIL=mock|razorpay` picks the adapter (`get_rail()`). `razorpay` returns a
+`FallbackRail(RazorpayRail, MockRail)`: it falls back to the mock switch only when Razorpay
+cannot be used at all (not configured, feature not enabled, network) — never after a real
+decline — and records `raw["fallback_reason"]` with `rail="mock"`. Guard always runs first;
 a rail never sees a blocked payment. The returned `RailResult.ref_id` is stored as
 `CaseFile.rail_ref`.
 

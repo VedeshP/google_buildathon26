@@ -17,6 +17,12 @@ per money action.
   (`vpa`, `amount_inr`, `amount_paise`, `order_id`), so Guard knows how to
   normalise and trace each value.
 - `CaseFile.snapshot` is `None` for external agents (we never see their model request).
+- `InputRecord.ref` is the tool call id (ADK `function_call_id`) and `tool_args` the
+  call's arguments. Witness uses them to remove one input from a replay (ablation)
+  and to rebuild the conversation for surrogate replay.
+- `CaseFile.tool_schemas` holds the tool declarations the agent saw (surrogate replay).
+- `WitnessResult.replays` is the replay table (baseline + one row per ablated input) and
+  `WitnessResult.provenance` the provenance report, both shown on the dispute page.
 - `hash` and `signature` are empty until `signing.seal()` fills them. Hashing uses
   `canonical_json()` of the case with `hash` and `signature` removed.
 - Redact phone numbers, emails and card-like numbers before storing. Never redact

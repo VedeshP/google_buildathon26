@@ -1,0 +1,6 @@
+# Upload only what the nginx image needs (dist/ is git-ignored, so it must not inherit .gitignore).
+node_modules/
+src/
+public/
+.env*
+*.md

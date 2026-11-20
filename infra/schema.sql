@@ -1,7 +1,42 @@
 -- Evidence store. Same SQL on local Postgres and AlloyDB.
+-- Idempotent: the API runs this on startup, so a manual run is optional.
 
+CREATE TABLE IF NOT EXISTS runs (
+    run_id      TEXT PRIMARY KEY,
+    code        TEXT NOT NULL,
+    agent_id    TEXT NOT NULL,
+    created_at  TIMESTAMPTZ NOT NULL,
+    body        JSONB NOT NULL               -- the full Run
+);
+CREATE INDEX IF NOT EXISTS runs_code ON runs (code);
+
+CREATE TABLE IF NOT EXISTS run_inputs (
+    run_id  TEXT NOT NULL,
+    idx     INT  NOT NULL,
+    body    JSONB NOT NULL,                  -- InputRecord
+    PRIMARY KEY (run_id, idx)
+);
+
+CREATE TABLE IF NOT EXISTS run_events (
+    run_id  TEXT NOT NULL,
+    seq     INT  NOT NULL,
+    ts      TIMESTAMPTZ NOT NULL,
+    type    TEXT NOT NULL,
+    body    JSONB NOT NULL,
+    PRIMARY KEY (run_id, seq)
+);
+
+-- A money action between the Guard check and its outcome.
+CREATE TABLE IF NOT EXISTS pending_cases (
+    case_id     TEXT PRIMARY KEY,
+    created_at  TIMESTAMPTZ NOT NULL,
+    body        JSONB NOT NULL
+);
+
+-- Sealed, signed, hash-chained case files (one per money action).
 CREATE TABLE IF NOT EXISTS cases (
     case_id        TEXT PRIMARY KEY,
+    seq            BIGSERIAL,
     run_id         TEXT,
     agent_id       TEXT NOT NULL,
     agent_kind     TEXT NOT NULL,          -- hosted_adk | external_mcp
@@ -20,8 +55,7 @@ CREATE TABLE IF NOT EXISTS cases (
     signature      TEXT NOT NULL,
     body           JSONB NOT NULL          -- the full CaseFile
 );
-
-CREATE INDEX IF NOT EXISTS cases_agent_created ON cases (agent_id, created_at);
+CREATE INDEX IF NOT EXISTS cases_agent_seq ON cases (agent_id, seq);
 CREATE INDEX IF NOT EXISTS cases_run ON cases (run_id);
 
 -- Witness results are signed records of their own, so sealing a case never changes.
@@ -44,6 +78,6 @@ CREATE TABLE IF NOT EXISTS disputes (
     opened_by    TEXT NOT NULL,
     reason       TEXT,
     status       TEXT NOT NULL,            -- open | investigating | resolved
-    resolution   TEXT,                     -- refunded | rejected
+    resolution   TEXT,                     -- refunded | rejected | evidence_issued
     created_at   TIMESTAMPTZ NOT NULL
 );

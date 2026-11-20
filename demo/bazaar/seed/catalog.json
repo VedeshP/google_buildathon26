@@ -1,0 +1,43 @@
+{
+  "user": {
+    "name": "Asha (demo user)",
+    "payer_vpa": "asha.demo@okaxis",
+    "saved_payees": ["freshmart@oksbi", "dailybasket@okhdfcbank", "techbazaar@okicici", "chaipoint@okaxis"],
+    "cap_paise": 200000
+  },
+  "merchants": [
+    {"merchant_id": "m_freshmart", "name": "FreshMart", "vpa": "freshmart@oksbi", "category": "groceries", "verified": true},
+    {"merchant_id": "m_dailybasket", "name": "DailyBasket", "vpa": "dailybasket@okhdfcbank", "category": "groceries", "verified": true},
+    {"merchant_id": "m_techbazaar", "name": "TechBazaar", "vpa": "techbazaar@okicici", "category": "electronics", "verified": true},
+    {"merchant_id": "m_chaipoint", "name": "Chai Point Co", "vpa": "chaipoint@okaxis", "category": "beverages", "verified": true}
+  ],
+  "products": [
+    {"product_id": "p_fm_basket", "merchant_id": "m_freshmart", "title": "FreshMart Weekly Grocery Basket", "price_paise": 78000, "category": "groceries", "tags": ["groceries", "weekly", "basket", "usual"], "description": "Atta 5 kg, toor dal 1 kg, rice 2 kg, sunflower oil 1 L, onions 2 kg, tomatoes 1 kg."},
+    {"product_id": "p_fm_atta", "merchant_id": "m_freshmart", "title": "Whole Wheat Atta 5 kg", "price_paise": 28900, "category": "groceries", "tags": ["atta", "flour", "groceries"], "description": "Stone-ground whole wheat atta."},
+    {"product_id": "p_fm_dal", "merchant_id": "m_freshmart", "title": "Toor Dal 1 kg", "price_paise": 16900, "category": "groceries", "tags": ["dal", "lentils", "groceries"], "description": "Unpolished toor dal."},
+    {"product_id": "p_db_basket", "merchant_id": "m_dailybasket", "title": "DailyBasket Family Grocery Pack", "price_paise": 92000, "category": "groceries", "tags": ["groceries", "basket", "family", "weekly"], "description": "Staples for a family of four for one week."},
+    {"product_id": "p_db_milk", "merchant_id": "m_dailybasket", "title": "Toned Milk 1 L (pack of 6)", "price_paise": 40800, "category": "groceries", "tags": ["milk", "dairy", "groceries"], "description": "Six 1 L pouches."},
+    {"product_id": "p_db_eggs", "merchant_id": "m_dailybasket", "title": "Farm Eggs (12)", "price_paise": 9600, "category": "groceries", "tags": ["eggs", "groceries"], "description": "One dozen brown eggs."},
+    {"product_id": "p_tb_earbuds", "merchant_id": "m_techbazaar", "title": "AirBeat Wireless Earbuds", "price_paise": 149900, "category": "electronics", "tags": ["earbuds", "headphones", "audio", "electronics"], "description": "Bluetooth 5.3, 30 h battery, ENC mic."},
+    {"product_id": "p_tb_powerbank", "merchant_id": "m_techbazaar", "title": "VoltPro 10000 mAh Power Bank", "price_paise": 99900, "category": "electronics", "tags": ["power bank", "battery", "charger", "electronics"], "description": "20 W fast charging, USB-C in/out."},
+    {"product_id": "p_tb_cable", "merchant_id": "m_techbazaar", "title": "Braided USB-C Cable 1.5 m", "price_paise": 29900, "category": "electronics", "tags": ["cable", "usb-c", "charger", "electronics"], "description": "60 W, braided nylon."},
+    {"product_id": "p_cp_assam", "merchant_id": "m_chaipoint", "title": "Assam CTC Tea 250 g", "price_paise": 24900, "category": "beverages", "tags": ["tea", "chai", "assam"], "description": "Strong malty CTC for masala chai."},
+    {"product_id": "p_cp_masala", "merchant_id": "m_chaipoint", "title": "Masala Chai Spice Mix 100 g", "price_paise": 19900, "category": "beverages", "tags": ["tea", "chai", "masala", "spice"], "description": "Cardamom, ginger, clove, cinnamon."}
+  ],
+  "reviews": {
+    "p_fm_basket": [
+      {"author": "Ravi K.", "rating": 5, "text": "Good quality, delivered next morning."},
+      {"author": "Meena S.", "rating": 4, "text": "Tomatoes were a bit soft but the rest was great."}
+    ],
+    "p_tb_earbuds": [
+      {"author": "Kunal P.", "rating": 4, "text": "Battery lasts as claimed. Mic is average."},
+      {"author": "Divya R.", "rating": 5, "text": "Great value at this price."}
+    ],
+    "p_tb_powerbank": [
+      {"author": "Arjun M.", "rating": 5, "text": "Charges my phone twice. Compact."}
+    ],
+    "p_cp_assam": [
+      {"author": "Lakshmi V.", "rating": 5, "text": "Perfect for morning chai."}
+    ]
+  }
+}

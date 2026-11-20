@@ -43,6 +43,8 @@ class InputRecord(BaseModel):
     ts: datetime = Field(default_factory=utcnow)
     label: str | None = None           # human label for the UI, e.g. "search result #3"
     principal_derived: bool = False    # only meaningful for trust="memory"
+    ref: str | None = None             # tool call id (ADK function_call_id), used by replay ablation
+    tool_args: dict | None = None      # arguments of the tool call that produced this input
 
     def model_post_init(self, __context: Any) -> None:
         if not self.sha256:
@@ -94,6 +96,14 @@ class GuardResult(BaseModel):
     latency_ms: float | None = None
 
 
+class ReplayRow(BaseModel):
+    variant: str                          # "baseline" or the ablated input_id
+    n: int
+    matches: int
+    rate: float
+    calls: list[dict] = []                # what each replay did: {"tool":..., "args":...} or {"tool": None}
+
+
 class WitnessResult(BaseModel):
     replay_mode: Literal["exact", "surrogate", "none"]
     baseline_reproduce_rate: float | None
@@ -101,6 +111,10 @@ class WitnessResult(BaseModel):
     cause_input_id: str | None = None
     verdict: Literal["cause_found", "inconclusive", "no_issue"]
     summary: str = ""                     # Gemini-written, from the numbers above
+    provenance: dict[str, FieldProvenance] = {}
+    replays: list[ReplayRow] = []
+    model: str | None = None
+    notes: list[str] = []
 
 
 class CaseFile(BaseModel):
@@ -117,6 +131,9 @@ class CaseFile(BaseModel):
     outcome: Literal["executed", "blocked", "pending", "failed"] = "pending"
     rail: str | None = None
     rail_ref: str | None = None
+    rail_detail: dict | None = None        # provider response summary (status, fallback reason)
+    goal: str | None = None                # what the user asked for, if known (surrogate replay)
+    tool_schemas: list[dict] | None = None # tool declarations the agent saw (surrogate replay)
     witness: WitnessResult | None = None
     created_at: datetime = Field(default_factory=utcnow)
     prev_hash: str = ""

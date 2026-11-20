@@ -37,6 +37,7 @@ skills you need for the task from `skills/`.
 | `skills/demo-environment/` | working on the Bazaar store, commerce MCP server, scenarios or attacks |
 | `skills/testing/` | running or writing tests, or setting up the dev environment |
 | `skills/deployment/` | writing Dockerfiles, deploy scripts, or code that calls a Google Cloud service |
+| `skills/ui-ux-pro-max/` | changing anything in `web/` (third-party MIT skill; read `web/DESIGN.md` first, it records the decisions made with it) |
 
 Each skill is a folder with a `SKILL.md` (YAML front matter `name` +
 `description`, then instructions), in the open Agent Skills format.

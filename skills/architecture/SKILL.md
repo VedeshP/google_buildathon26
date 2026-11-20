@@ -55,6 +55,18 @@ The principal is set per agent in config, not inferred from the chat.
 
 Never claim exact replay for an external agent.
 
+## API surface (saakshi-api)
+
+- Capture (need `X-Saakshi-Token` when `SAAKSHI_API_TOKEN` is set): `POST /runs`, `PATCH /runs/{id}`,
+  `POST /runs/{id}/inputs`, `POST /runs/{id}/snapshot`, `POST /runs/{id}/events`,
+  `POST /guard/check`, `POST /cases/{id}/outcome`.
+- Website (public): `GET /runs`, `/runs/{id}`, `/runs/by-code/{code}`, `/runs/{id}/stream` (SSE),
+  `/stream` (all runs), `GET /cases`, `/cases/{id}`, `/cases/{id}/verify`,
+  `POST /cases/{id}/disputes`, `POST /witness/investigate/{id}`, `GET /metrics`, `/public-key`.
+- With Guard **off**, Guard still runs and its verdict is stored (`guard_verdict`), the action
+  executes, and `/metrics` counts "would have blocked". That is the dispute demo.
+- Guard is fail-closed: if the capture layer cannot reach the API, the payment is held.
+
 ## Where code lives
 
 See the repo map in `AGENTS.md`. Core logic is pure Python in `saakshi/core/`
