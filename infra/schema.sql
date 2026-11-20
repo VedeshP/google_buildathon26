@@ -81,3 +81,17 @@ CREATE TABLE IF NOT EXISTS disputes (
     resolution   TEXT,                     -- refunded | rejected | evidence_issued
     created_at   TIMESTAMPTZ NOT NULL
 );
+
+-- Human decisions on payments Guard held for review (ask_human). Signed records linked to the case.
+-- An approval releases the next identical call in the same run once (consumed_by = that case).
+CREATE TABLE IF NOT EXISTS reviews (
+    review_id    TEXT PRIMARY KEY,
+    case_id      TEXT NOT NULL REFERENCES cases(case_id),
+    run_id       TEXT,
+    action       TEXT NOT NULL,            -- approve | reject
+    fingerprint  TEXT NOT NULL,            -- tool + normalised critical fields
+    consumed_by  TEXT,
+    created_at   TIMESTAMPTZ NOT NULL,
+    body         JSONB NOT NULL
+);
+CREATE INDEX IF NOT EXISTS reviews_run ON reviews (run_id);

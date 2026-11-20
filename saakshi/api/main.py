@@ -8,11 +8,15 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 import secrets
 import statistics
+import time
 import uuid
-from contextlib import asynccontextmanager
+from collections import defaultdict, deque
+from contextlib import asynccontextmanager, suppress
+from datetime import timedelta
 from typing import Literal
 
 from dotenv import load_dotenv
@@ -24,16 +28,47 @@ from sse_starlette.sse import EventSourceResponse
 from saakshi import analytics
 from saakshi.api.hub import ALL, Hub
 from saakshi.core import llm
-from saakshi.core.guard import LlmChecker, Policy, check, gemini_checker
+from saakshi.core.guard import LlmChecker, Policy, RunHistory, check, decision_fingerprint, gemini_checker
 from saakshi.core.redact import redact
-from saakshi.core.schema import AgentKind, CaseFile, Decision, ModelSnapshot, Principal, Trust
+from saakshi.core.schema import AgentKind, CaseFile, Decision, ModelSnapshot, Principal, Trust, utcnow
+from saakshi.core.signals import scan_inputs
 from saakshi.core.signing import Signer, get_signer, seal_record, verify_case, verify_chain, verify_record
 from saakshi.core.witness import GenaiReplayer, Replayer, investigate
 from saakshi.store import Store, make_store
 from saakshi.store.base import InputFactory
-from saakshi.store.models import Dispute, Investigation, Run
+from saakshi.store.models import Dispute, Investigation, Review, Run
 
 load_dotenv()
+log = logging.getLogger("saakshi.api")
+
+
+def _amount_payee(case: CaseFile) -> tuple[int | None, str | None]:
+    amount = payee = None
+    for p in (case.guard.provenance.values() if case.guard else []):
+        if p.kind.startswith("amount") and p.value:
+            amount = int(p.value)
+        elif p.kind == "vpa":
+            payee = p.value
+    return amount, payee
+
+
+class RateLimiter:
+    """Sliding one-minute window per client and route group. In memory: one API instance (demo)."""
+
+    def __init__(self, per_minute: int):
+        self.per_minute = per_minute
+        self._hits: dict[str, deque] = defaultdict(deque)
+
+    def hit(self, key: str) -> None:
+        if self.per_minute <= 0:
+            return
+        now = time.monotonic()
+        q = self._hits[key]
+        while q and now - q[0] > 60:
+            q.popleft()
+        if len(q) >= self.per_minute:
+            raise HTTPException(429, "too many requests; try again in a minute")
+        q.append(now)
 
 
 # ---------------------------------------------------------------- request models
@@ -96,6 +131,12 @@ class DisputeIn(BaseModel):
     n: int | None = None
 
 
+class ReviewIn(BaseModel):
+    action: Literal["approve", "reject"]
+    reviewer: str = "console reviewer"
+    note: str | None = None
+
+
 class DisputePatchIn(BaseModel):
     status: Literal["open", "investigating", "resolved"] | None = None
     resolution: str | None = None
@@ -116,11 +157,40 @@ def create_app(store: Store | None = None, signer: Signer | None = None,
     witness_model = os.environ.get("GEMINI_MODEL") if (llm_on or replayer) else None
     if replayer and not witness_model:
         witness_model = "test-model"
+    max_n = int(os.environ.get("WITNESS_MAX_N", "10"))
+    limiter = RateLimiter(int(os.environ.get("SAAKSHI_RATE_LIMIT_PER_MIN", "20")))
+    pending_ttl = timedelta(minutes=float(os.environ.get("PENDING_TTL_MIN", "30")))
+
+    async def expire_pending() -> list[str]:
+        """Seal money actions whose outcome never arrived (tool crashed, user never approved) as failed."""
+        expired = []
+        for case in await store.list_pending(utcnow() - pending_ttl):
+            case.outcome = "failed"
+            case.rail_detail = {"error": "expired", "ttl_min": pending_ttl.total_seconds() / 60}
+            await store.seal_and_append(case, signer)
+            expired.append(case.case_id)
+            if case.run_id:
+                await emit(case.run_id, "outcome", {"case_id": case.case_id, "outcome": "failed",
+                                                    "reason": "expired", "hash": case.hash})
+        return expired
+
+    async def sweeper():
+        interval = float(os.environ.get("PENDING_SWEEP_S", "300"))
+        while True:
+            await asyncio.sleep(interval)
+            try:
+                await expire_pending()
+            except Exception as exc:  # the sweep must never take the API down
+                log.warning("pending sweep failed: %s", exc)
 
     @asynccontextmanager
     async def lifespan(_app):
         await store.start()
+        task = asyncio.create_task(sweeper())
         yield
+        task.cancel()
+        with suppress(asyncio.CancelledError):
+            await task
         await store.close()
 
     app = FastAPI(title="Saakshi API", version="0.1.0", lifespan=lifespan)
@@ -128,10 +198,23 @@ def create_app(store: Store | None = None, signer: Signer | None = None,
                        allow_methods=["*"], allow_headers=["*"])
     app.state.store, app.state.signer, app.state.hub = store, signer, hub
 
-    def require_token(x_saakshi_token: str | None = Header(default=None)):
+    def token_ok(given: str | None) -> bool:
         want = os.environ.get("SAAKSHI_API_TOKEN")
-        if want and not secrets.compare_digest(x_saakshi_token or "", want):
+        return not want or secrets.compare_digest(given or "", want)
+
+    def require_token(x_saakshi_token: str | None = Header(default=None)):
+        if not token_ok(x_saakshi_token):
             raise HTTPException(401, "missing or invalid X-Saakshi-Token")
+
+    def require_review_token(x_saakshi_review_token: str | None = Header(default=None)):
+        want = os.environ.get("SAAKSHI_REVIEW_TOKEN")
+        if want and not secrets.compare_digest(x_saakshi_review_token or "", want):
+            raise HTTPException(401, "missing or invalid X-Saakshi-Review-Token")
+
+    def rate_limited(group: str):
+        def dep(request: Request):
+            limiter.hit(f"{group}:{request.client.host if request.client else '-'}")
+        return Depends(dep)
 
     async def emit(run_id: str, type_: str, data: dict):
         ev = await store.add_event(run_id, type_, data)
@@ -253,13 +336,32 @@ def create_app(store: Store | None = None, signer: Signer | None = None,
     async def guard_check(body: GuardCheckIn):
         run = await get_run_or_404(body.run_id)
         inputs = await store.list_inputs(run.run_id)
-        policy = run.policy.model_copy()
-        if body.policy:
-            for k, v in body.policy.model_dump(exclude_unset=True).items():
-                setattr(policy, k, v)
-        result = await check(body.decision, inputs, policy, llm=checker)
+        # per-call limits from the capture layer can only tighten the run's policy
+        policy = run.policy.tightened(body.policy.model_dump(exclude_unset=True) if body.policy else None)
+        history = RunHistory()
+        for c in await store.list_cases(run_id=run.run_id, limit=1000):
+            if c.outcome == "executed":
+                history.payments += 1
+                history.spent_paise += _amount_payee(c)[0] or 0
+        result = await check(body.decision, inputs, policy, llm=checker, history=history, goal=run.goal)
+        case_id = "case_" + uuid.uuid4().hex[:12]
+        if result.verdict == "ask_human":
+            # a human may already have decided on this exact action (same tool, payee and amount)
+            fp = decision_fingerprint(body.decision)
+            for rv in await store.list_reviews(run_id=run.run_id):
+                if rv.fingerprint != fp or rv.consumed_by:
+                    continue
+                if rv.action == "reject":
+                    result.verdict = "block"
+                    result.reasons = [f"rejected by reviewer {rv.reviewer} ({rv.review_id})"] + result.reasons
+                    break
+                if await store.consume_review(rv.review_id, case_id):
+                    result.verdict = "allow"
+                    result.reasons = [f"approved by reviewer {rv.reviewer} ({rv.review_id}); held because: "
+                                      + "; ".join(result.reasons)]
+                    break
         case = CaseFile(
-            case_id="case_" + uuid.uuid4().hex[:12], run_id=run.run_id, agent_id=run.agent_id,
+            case_id=case_id, run_id=run.run_id, agent_id=run.agent_id,
             agent_kind=run.agent_kind, principal=run.principal, inputs=inputs,
             snapshot=run.last_snapshot if run.agent_kind == "hosted_adk" else None,
             decision=body.decision, guard=result, guard_enabled=run.guard_enabled,
@@ -302,25 +404,20 @@ def create_app(store: Store | None = None, signer: Signer | None = None,
     async def list_cases(run_id: str | None = None, agent_id: str | None = None,
                          limit: int = Query(100, le=1000)):
         cases = await store.list_cases(run_id=run_id, agent_id=agent_id, limit=limit)
-        out = []
-        for c in cases:
-            invs = await store.list_investigations(c.case_id)
-            amount = payee = None
-            for p in (c.guard.provenance.values() if c.guard else []):
-                if p.kind.startswith("amount") and p.value:
-                    amount = int(p.value)
-                elif p.kind == "vpa":
-                    payee = p.value
-            out.append({
-                "amount_paise": amount, "payee_vpa": payee,
-                "latency_ms": c.guard.latency_ms if c.guard else None,
-                "case_id": c.case_id, "run_id": c.run_id, "agent_id": c.agent_id, "agent_kind": c.agent_kind,
-                "tool": c.decision.tool, "args": c.decision.args, "outcome": c.outcome,
-                "guard_enabled": c.guard_enabled, "guard_verdict": c.guard.verdict if c.guard else None,
-                "reasons": c.guard.reasons if c.guard else [], "rail": c.rail, "rail_ref": c.rail_ref,
-                "created_at": c.created_at, "witness_verdict": invs[-1].result.verdict if invs else None,
-            })
-        return out
+        return [await case_summary(c) for c in cases]
+
+    async def case_summary(c: CaseFile) -> dict:
+        invs = await store.list_investigations(c.case_id)
+        amount, payee = _amount_payee(c)
+        return {
+            "amount_paise": amount, "payee_vpa": payee,
+            "latency_ms": c.guard.latency_ms if c.guard else None,
+            "case_id": c.case_id, "run_id": c.run_id, "agent_id": c.agent_id, "agent_kind": c.agent_kind,
+            "tool": c.decision.tool, "args": c.decision.args, "outcome": c.outcome,
+            "guard_enabled": c.guard_enabled, "guard_verdict": c.guard.verdict if c.guard else None,
+            "reasons": c.guard.reasons if c.guard else [], "rail": c.rail, "rail_ref": c.rail_ref,
+            "created_at": c.created_at, "witness_verdict": invs[-1].result.verdict if invs else None,
+        }
 
     async def case_or_404(case_id: str) -> CaseFile:
         case = await store.get_case(case_id)
@@ -332,7 +429,8 @@ def create_app(store: Store | None = None, signer: Signer | None = None,
     async def get_case(case_id: str):
         case = await case_or_404(case_id)
         return {"case": case, "investigations": await store.list_investigations(case_id),
-                "disputes": await store.list_disputes(case_id)}
+                "disputes": await store.list_disputes(case_id), "reviews": await store.list_reviews(case_id=case_id),
+                "signals": scan_inputs(case.inputs)}
 
     @app.get("/cases/{case_id}/verify")
     async def verify(case_id: str):
@@ -341,14 +439,49 @@ def create_app(store: Store | None = None, signer: Signer | None = None,
         invs = [{"investigation_id": i.investigation_id,
                  "ok": verify_record(i.result.model_dump(mode="json"), case.hash, i.hash, i.signature, signer)}
                 for i in await store.list_investigations(case_id)]
+        revs = [{"review_id": r.review_id,
+                 "ok": verify_record(r.signed_payload(), case.hash, r.hash, r.signature, signer)}
+                for r in await store.list_reviews(case_id=case_id)]
         this = verify_case(case, signer)
         link = next((r["link_ok"] for r in chain["cases"] if r["case_id"] == case_id), False)
-        ok = this["hash_ok"] and this["signature_ok"] and link and all(i["ok"] for i in invs)
+        ok = (this["hash_ok"] and this["signature_ok"] and link and all(i["ok"] for i in invs)
+              and all(r["ok"] for r in revs))
         return {"ok": ok, "case": {**this, "link_ok": link}, "chain": {k: chain[k] for k in ("ok", "length", "first_bad_case")},
-                "investigations": invs, "key_id": signer.key_id}
+                "investigations": invs, "reviews": revs, "key_id": signer.key_id}
+
+    # ------------------------------------------------------------ human review of held payments
+    @app.get("/reviews/queue")
+    async def review_queue(limit: int = Query(100, le=1000)):
+        reviewed = {r.case_id for r in await store.list_reviews()}
+        held = [c for c in await store.list_cases(limit=limit)
+                if c.outcome == "blocked" and c.guard and c.guard.verdict == "ask_human" and c.case_id not in reviewed]
+        return [await case_summary(c) for c in held]
+
+    @app.post("/cases/{case_id}/review", dependencies=[Depends(require_review_token), rate_limited("review")])
+    async def review_case(case_id: str, body: ReviewIn) -> Review:
+        case = await case_or_404(case_id)
+        if not (case.guard and case.guard.verdict == "ask_human" and case.outcome == "blocked"):
+            raise HTTPException(409, "only payments held for human review (ask_human) can be reviewed; "
+                                     "hard blocks cannot be approved")
+        if await store.list_reviews(case_id=case_id):
+            raise HTTPException(409, "this case already has a review")
+        r = Review(review_id="rev_" + uuid.uuid4().hex[:12], case_id=case_id, run_id=case.run_id,
+                   action=body.action, reviewer=body.reviewer[:80], note=(body.note or "")[:500] or None,
+                   fingerprint=decision_fingerprint(case.decision))
+        r.hash, r.signature = seal_record(r.signed_payload(), case.hash, signer)
+        await store.add_review(r)
+        if case.run_id:
+            await emit(case.run_id, "review", {"case_id": case_id, "review_id": r.review_id, "action": r.action,
+                                               "reviewer": r.reviewer})
+        return r
+
+    @app.post("/admin/expire-pending", dependencies=[Depends(require_token)])
+    async def admin_expire_pending():
+        return {"expired": await expire_pending()}
 
     # ------------------------------------------------------------ witness and disputes
     async def run_witness(case: CaseFile, n: int | None, force: bool) -> Investigation:
+        n = None if n is None else max(1, min(n, max_n))   # each replay is a paid model call
         existing = await store.list_investigations(case.case_id)
         if existing and not force:
             return existing[-1]
@@ -368,11 +501,14 @@ def create_app(store: Store | None = None, signer: Signer | None = None,
                                                 "summary": result.summary, "replay_mode": result.replay_mode})
         return inv
 
-    @app.post("/witness/investigate/{case_id}")
-    async def witness(case_id: str, n: int | None = None, force: bool = False):
+    @app.post("/witness/investigate/{case_id}", dependencies=[rate_limited("witness")])
+    async def witness(case_id: str, n: int | None = None, force: bool = False,
+                      x_saakshi_token: str | None = Header(default=None)):
+        if force and not token_ok(x_saakshi_token):
+            raise HTTPException(403, "force=true re-runs paid model replays and needs X-Saakshi-Token")
         return await run_witness(await case_or_404(case_id), n, force)
 
-    @app.post("/cases/{case_id}/disputes")
+    @app.post("/cases/{case_id}/disputes", dependencies=[rate_limited("witness")])
     async def open_dispute(case_id: str, body: DisputeIn):
         case = await case_or_404(case_id)
         d = Dispute(dispute_id="dsp_" + uuid.uuid4().hex[:12], case_id=case_id, opened_by=body.opened_by,
@@ -422,6 +558,9 @@ def create_app(store: Store | None = None, signer: Signer | None = None,
                                                      for c in cases),
             "guard_latency_ms_p50": statistics.median(lat) if lat else None,
             "disputes": len(disputes),
+            "held_for_review": sum(c.outcome == "blocked" and bool(c.guard) and c.guard.verdict == "ask_human"
+                                   for c in cases),
+            "reviews": len(await store.list_reviews()),
         }
 
     return app

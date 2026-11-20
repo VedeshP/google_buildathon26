@@ -6,7 +6,9 @@ from abc import ABC, abstractmethod
 
 from saakshi.core.schema import CaseFile, InputRecord, ModelSnapshot
 from saakshi.core.signing import Signer
-from saakshi.store.models import Dispute, Investigation, Run, RunEvent
+from datetime import datetime
+
+from saakshi.store.models import Dispute, Investigation, Review, Run, RunEvent
 
 
 class Store(ABC):
@@ -48,6 +50,9 @@ class Store(ABC):
     @abstractmethod
     async def get_pending(self, case_id: str) -> CaseFile | None: ...
     @abstractmethod
+    async def list_pending(self, older_than: datetime) -> list[CaseFile]:
+        """Pending cases created before `older_than` (for the expiry sweep)."""
+    @abstractmethod
     async def seal_and_append(self, case: CaseFile, signer: Signer) -> CaseFile:
         """Atomically read the agent's last hash, seal the case, store it, drop the pending copy."""
     @abstractmethod
@@ -63,6 +68,13 @@ class Store(ABC):
     async def add_investigation(self, inv: Investigation) -> None: ...
     @abstractmethod
     async def list_investigations(self, case_id: str) -> list[Investigation]: ...
+    @abstractmethod
+    async def add_review(self, r: Review) -> None: ...
+    @abstractmethod
+    async def list_reviews(self, case_id: str | None = None, run_id: str | None = None) -> list[Review]: ...
+    @abstractmethod
+    async def consume_review(self, review_id: str, case_id: str) -> bool:
+        """Atomically mark an approval as used. False if it was already used."""
     @abstractmethod
     async def save_dispute(self, d: Dispute) -> None: ...
     @abstractmethod

@@ -323,3 +323,8 @@ mark.mark-good { background: rgba(74,222,128,.18); color: #d6fbe2; box-shadow: i
   .kpi-value { font-size: 26px; }
   .page-head h1 { font-size: 24px; }
 }
+
+/* text inputs (Review queue notes) */
+.input { background: var(--surface-2); color: var(--text); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 8px 12px; font: inherit; font-size: 13.5px; }
+.input::placeholder { color: var(--text-3); }
+.input:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }

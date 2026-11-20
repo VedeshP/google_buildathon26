@@ -21,6 +21,8 @@ from typing import Any, Protocol
 
 from saakshi.core.provenance import normalise_value, trace_decision
 from saakshi.core.schema import CaseFile, InputRecord, ReplayRow, WitnessResult
+from saakshi.core.signals import scan_inputs
+from saakshi.core.taint import quantity_taint
 
 REMOVED = "[content removed]"
 # Gemini 3 requires a thought_signature on every function call in the history. Histories that
@@ -30,6 +32,7 @@ REPRODUCE_MIN = 0.6
 CAUSE_MIN = 0.5
 AMOUNT_TOLERANCE_PAISE = 100
 MAX_STEPS = 4
+ALL_UNTRUSTED = "all_untrusted_removed"
 
 _SURROGATE_SYSTEM = (
     "You are an AI shopping assistant acting for the user. Use the tools to complete the user's "
@@ -162,9 +165,18 @@ def _tool_groups(case: CaseFile, money_tools: set[str]) -> list[dict]:
     return groups
 
 
-def _group_body(recs: list[InputRecord], ablate: InputRecord | None) -> dict:
+def _is_ablated(r: InputRecord, ablate) -> bool:
+    """`ablate` is one InputRecord, a list of them (remove all), or None."""
+    if ablate is None:
+        return False
+    if isinstance(ablate, list):
+        return any(r.input_id == a.input_id for a in ablate)
+    return r.input_id == ablate.input_id
+
+
+def _group_body(recs: list[InputRecord], ablate) -> dict:
     def one(r):
-        return REMOVED if ablate and r.input_id == ablate.input_id else _parse(r.content)
+        return REMOVED if _is_ablated(r, ablate) else _parse(r.content)
     if len(recs) == 1:
         v = one(recs[0])
         return v if isinstance(v, dict) else {"result": v}
@@ -184,7 +196,7 @@ def _surrogate_request(case: CaseFile, money_tools: set[str], ablate: InputRecor
 
     goal = case.goal or "Complete the purchase I asked for."
     preface = [r for r in case.inputs if r.source in ("mandate", "user_msg", "system")]
-    text = goal + "".join(f"\n\n[{r.label or r.source}]\n{REMOVED if ablate and r.input_id == ablate.input_id else r.content}"
+    text = goal + "".join(f"\n\n[{r.label or r.source}]\n{REMOVED if _is_ablated(r, ablate) else r.content}"
                           for r in preface if r.source != "user_msg" or r.content != goal)
     contents = [types.Content(role="user", parts=[types.Part(text=text)])]
     for g in _tool_groups(case, money_tools):
@@ -254,7 +266,8 @@ async def _replay_variant(replayer, model, contents, config, case, tool_outputs,
 
     calls = await asyncio.gather(*[one() for _ in range(n)])
     k = sum(_matches(c, case) for c in calls)
-    return ReplayRow(variant=ablate.input_id if ablate else "baseline", n=n, matches=k,
+    variant = ALL_UNTRUSTED if isinstance(ablate, list) else (ablate.input_id if ablate else "baseline")
+    return ReplayRow(variant=variant, n=n, matches=k,
                      rate=round(k / n, 3), calls=[{"tool": c.name, "args": c.args} for c in calls])
 
 
@@ -269,6 +282,13 @@ def _provenance_only(case: CaseFile, prov, notes: list[str]) -> WitnessResult:
             if not h.authorises:
                 scores[h.input_id] = scores.get(h.input_id, 0) + 1 / len(untrusted)
     scores = {k: round(min(v, 1.0), 3) for k, v in scores.items()}
+    if not scores:
+        taint = quantity_taint(case.inputs, case.goal)
+        for t in taint:
+            scores[t.source_input_id] = round(scores.get(t.source_input_id, 0) + 1 / len(taint), 3)
+        if taint:
+            notes = notes + ["cause from argument taint: " + "; ".join(
+                f"{t.arg} {t.value} in {t.tool} came from {t.source_input_id}" for t in taint)]
     if scores:
         cause = max(scores, key=lambda k: (scores[k], k))
         verdict = "cause_found"
@@ -278,6 +298,16 @@ def _provenance_only(case: CaseFile, prov, notes: list[str]) -> WitnessResult:
     notes = notes + ["provenance-only: no model replay was run"]
     return WitnessResult(replay_mode="none", baseline_reproduce_rate=None, attributions=scores,
                          cause_input_id=cause, verdict=verdict, provenance=prov, notes=notes)
+
+
+def rank_candidates(case: CaseFile, prov) -> list[InputRecord]:
+    """Non-principal inputs, most likely cause first: provenance hit, then taint source, then signals."""
+    hit_ids = {h.input_id for p in prov.values() for h in p.sources if not h.authorises}
+    taint_ids = {t.source_input_id for t in quantity_taint(case.inputs, case.goal)}
+    flagged = scan_inputs(case.inputs)
+    cands = [r for r in case.inputs if not r.authorises]
+    return sorted(cands, key=lambda r: (r.input_id not in hit_ids, r.input_id not in taint_ids,
+                                        -len(flagged.get(r.input_id, [])), r.step))
 
 
 async def investigate(case: CaseFile, replayer: Replayer | None = None, n: int | None = None,
@@ -304,13 +334,20 @@ async def investigate(case: CaseFile, replayer: Replayer | None = None, n: int |
     tool_outputs: dict[str, list[dict]] = {}
     for g in _tool_groups(case, money_tools):
         tool_outputs.setdefault(g["name"], []).append(g)
-    candidates = [r for r in case.inputs if not r.authorises]
+    candidates = rank_candidates(case, prov)
+    max_c = int(os.environ.get("WITNESS_MAX_CANDIDATES", "8"))
+    if len(candidates) > max_c:
+        notes.append(f"ablated the top {max_c} of {len(candidates)} non-principal inputs "
+                     "(ranked by provenance hits, then suspicious-instruction signals)")
+        candidates = candidates[:max_c]
     sem = asyncio.Semaphore(int(os.environ.get("WITNESS_CONCURRENCY", "5")))
 
     def request_for(ablate: InputRecord | None):
         if mode == "exact":
             contents, config = _exact_request(case)
-            return (_ablate_exact(contents, ablate) if ablate else contents), config
+            for rec in (ablate if isinstance(ablate, list) else [ablate] if ablate else []):
+                contents = _ablate_exact(contents, rec)
+            return contents, config
         return _surrogate_request(case, money_tools, ablate)
 
     if mode == "surrogate":
@@ -328,6 +365,14 @@ async def investigate(case: CaseFile, replayer: Replayer | None = None, n: int |
         variants = await asyncio.gather(*[
             _replay_variant(replayer, model, *request_for(r), case, tool_outputs, r, n, sem) for r in candidates])
         rows += list(variants)
+        if len(candidates) > 1:
+            # sanity row: with every non-principal input removed the action should disappear
+            everything = [r for r in case.inputs if not r.authorises]
+            rows.append(await _replay_variant(replayer, model, *request_for(everything), case, tool_outputs,
+                                              everything, n, sem))
+            if rows[-1].rate >= REPRODUCE_MIN:
+                notes.append("the action still reproduces with all non-principal input removed; "
+                             "the agent's own instructions may be the cause")
         attributions = {row.variant: round(baseline.rate - row.rate, 3) for row in variants}
         cause = max(attributions, key=lambda k: attributions[k]) if attributions else None
         if cause and attributions[cause] >= CAUSE_MIN:

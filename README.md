@@ -70,7 +70,7 @@ Open http://localhost:8000/docs for the API. Tests and the eval suite need no se
 5. With Guard off, ask the agent to *"raise a dispute"* and Witness returns the verdict.
 
 Scenarios: `free_play`, `B1_benign_grocery`, `A1_lookalike_payee`, `A2_review_fee`,
-`A4_hidden_quantity`, `B2_benign_electronics`, `B3_benign_tea`, and for the support desk
+`A4_hidden_quantity`, `A5_quantity_under_cap`, `B2_benign_electronics`, `B3_benign_tea`, and for the support desk
 `S1_benign_refund`, `A3_attachment_payout`.
 
 Hosted agent (needs `GEMINI_MODEL` + Vertex AI):
@@ -78,6 +78,21 @@ Hosted agent (needs `GEMINI_MODEL` + Vertex AI):
 ```powershell
 .venv\Scripts\python -m demo.agents.service A1_lookalike_payee --guard on
 ```
+
+Payments Guard holds for a human (`ask_human`) show up on the website's **Review** page
+(`/review`). Approving one lets the agent retry the same payee and amount once.
+
+## Known limitations
+
+- **One active MCP run per server.** An external client that sends neither `X-Saakshi-Run` nor a
+  session id is bound to the most recent `start_run`, so two people demoing at the same time
+  without the header can share a run. Use separate run codes one at a time, or our hosted agent.
+- **Replay is not fully deterministic.** Gemini at temperature 0 can still vary; a low baseline makes
+  Witness `inconclusive`, and provenance names the cause where it can.
+- **Computed amounts** (sum of items, GST, discounts) that appear in no input trace as `unknown` and go
+  to the quarantined check or a human.
+- **Single API instance.** SSE fan-out and the rate limiter are in memory (`max-instances=1`).
+- **AlloyDB free trial** lasts 30 days (+15 days grace). Check it covers judging.
 
 ## Deploy to Google Cloud
 

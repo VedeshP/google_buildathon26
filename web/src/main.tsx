@@ -18,6 +18,7 @@ import { CaseDetail } from "./pages/CaseDetail";
 import { CasesPage } from "./pages/CasesPage";
 import { CommandCenter } from "./pages/CommandCenter";
 import { LaunchPage } from "./pages/LaunchPage";
+import { ReviewQueue } from "./pages/ReviewQueue";
 import { RunsPage } from "./pages/RunsPage";
 import { BazaarLayout, ProductView, Storefront } from "./pages/bazaar/Bazaar";
 import { PayRequest } from "./pages/bazaar/PayRequest";
@@ -43,6 +44,7 @@ createRoot(document.getElementById("root")!).render(
         <Route path="/runs/:runId" element={<Shell><RunsPage /></Shell>} />
         <Route path="/cases" element={<Shell><CasesPage /></Shell>} />
         <Route path="/cases/:caseId" element={<Shell><CaseDetail /></Shell>} />
+        <Route path="/review" element={<Shell><ReviewQueue /></Shell>} />
         <Route path="/launch" element={<Shell><LaunchPage /></Shell>} />
         <Route path="*" element={<Shell><NotFound /></Shell>} />
       </Routes>

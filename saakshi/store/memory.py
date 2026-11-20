@@ -8,7 +8,9 @@ from collections import defaultdict
 from saakshi.core.schema import CaseFile, InputRecord
 from saakshi.core.signing import GENESIS, Signer, seal
 from saakshi.store.base import InputFactory, Store
-from saakshi.store.models import Dispute, Investigation, Run, RunEvent
+from datetime import datetime
+
+from saakshi.store.models import Dispute, Investigation, Review, Run, RunEvent
 
 
 class MemoryStore(Store):
@@ -21,6 +23,7 @@ class MemoryStore(Store):
         self.order: list[str] = []
         self.investigations: dict[str, list[Investigation]] = defaultdict(list)
         self.disputes: dict[str, Dispute] = {}
+        self.reviews: dict[str, Review] = {}
         self._lock = asyncio.Lock()
 
     async def create_run(self, run: Run) -> Run:
@@ -64,6 +67,9 @@ class MemoryStore(Store):
         c = self.pending.get(case_id)
         return c.model_copy(deep=True) if c else None
 
+    async def list_pending(self, older_than: datetime) -> list[CaseFile]:
+        return [c.model_copy(deep=True) for c in list(self.pending.values()) if c.created_at < older_than]
+
     async def seal_and_append(self, case: CaseFile, signer: Signer) -> CaseFile:
         async with self._lock:
             chain = [self.cases[i] for i in self.order if self.cases[i].agent_id == case.agent_id]
@@ -95,6 +101,21 @@ class MemoryStore(Store):
 
     async def list_investigations(self, case_id: str) -> list[Investigation]:
         return list(self.investigations[case_id])
+
+    async def add_review(self, r: Review) -> None:
+        self.reviews[r.review_id] = r.model_copy(deep=True)
+
+    async def list_reviews(self, case_id: str | None = None, run_id: str | None = None) -> list[Review]:
+        return [r.model_copy(deep=True) for r in self.reviews.values()
+                if (case_id is None or r.case_id == case_id) and (run_id is None or r.run_id == run_id)]
+
+    async def consume_review(self, review_id: str, case_id: str) -> bool:
+        async with self._lock:
+            r = self.reviews.get(review_id)
+            if r is None or r.consumed_by:
+                return False
+            r.consumed_by = case_id
+            return True
 
     async def save_dispute(self, d: Dispute) -> None:
         self.disputes[d.dispute_id] = d

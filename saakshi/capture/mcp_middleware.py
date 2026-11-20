@@ -28,6 +28,8 @@ RUN_HEADER = "x-saakshi-run"
 RUN_STATE = "saakshi_run_id"
 CASE_STATE = "saakshi_case_id"     # set for money tools, so the tool can report a later outcome
 GUARD_STATE = "saakshi_guard"      # Guard's verdict for the money call ({verdict, enforced, reasons})
+HELD_MESSAGE = ("Saakshi held this payment for human review. Tell the user why. After a reviewer approves it "
+                "on the Saakshi console, the same payment (same payee and amount) can be retried once.")
 OK_STATUSES = {"processed", "success", "captured", "paid", "executed", "authorized"}
 PENDING_STATUSES = {"awaiting_approval", "pending_approval"}
 
@@ -132,7 +134,7 @@ class SaakshiMiddleware(Middleware):
         if verdict.get("verdict") != "allow":
             body = {"status": "blocked", "blocked_by": "saakshi", "verdict": verdict.get("verdict"),
                     "reasons": verdict.get("reasons", []), "case_id": case_id,
-                    "message": "Saakshi blocked this payment and sent it for human review. Do not retry it; "
+                    "message": HELD_MESSAGE if verdict.get("verdict") == "ask_human" else "Saakshi blocked this payment and sent it for human review. Do not retry it; "
                                "tell the user why it was blocked."}
             return ToolResult(content=json.dumps(body, ensure_ascii=False), structured_content=body)
 
