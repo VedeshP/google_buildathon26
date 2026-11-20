@@ -1,0 +1,23 @@
+[
+  {"name": "event_id", "type": "STRING", "mode": "REQUIRED"},
+  {"name": "event_type", "type": "STRING", "mode": "REQUIRED", "description": "captured | guarded | executed | blocked | disputed | investigated | refunded"},
+  {"name": "ts", "type": "TIMESTAMP", "mode": "REQUIRED"},
+  {"name": "case_id", "type": "STRING"},
+  {"name": "run_id", "type": "STRING"},
+  {"name": "scenario_id", "type": "STRING"},
+  {"name": "agent_id", "type": "STRING"},
+  {"name": "agent_kind", "type": "STRING", "description": "hosted_adk | external_mcp"},
+  {"name": "tool", "type": "STRING"},
+  {"name": "guard_enabled", "type": "BOOLEAN"},
+  {"name": "guard_verdict", "type": "STRING"},
+  {"name": "used_llm", "type": "BOOLEAN"},
+  {"name": "guard_latency_ms", "type": "FLOAT"},
+  {"name": "outcome", "type": "STRING"},
+  {"name": "rail", "type": "STRING"},
+  {"name": "rail_ref", "type": "STRING"},
+  {"name": "amount_paise", "type": "INTEGER"},
+  {"name": "payee_vpa", "type": "STRING"},
+  {"name": "witness_verdict", "type": "STRING"},
+  {"name": "cause_input_id", "type": "STRING"},
+  {"name": "payload", "type": "STRING", "description": "extra JSON as text"}
+]

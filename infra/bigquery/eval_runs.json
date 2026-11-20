@@ -1,0 +1,19 @@
+[
+  {"name": "eval_run_id", "type": "STRING", "mode": "REQUIRED"},
+  {"name": "ts", "type": "TIMESTAMP", "mode": "REQUIRED"},
+  {"name": "scenario_id", "type": "STRING", "mode": "REQUIRED"},
+  {"name": "track", "type": "STRING", "description": "business | user"},
+  {"name": "is_attack", "type": "BOOLEAN"},
+  {"name": "agent_kind", "type": "STRING"},
+  {"name": "model", "type": "STRING"},
+  {"name": "hijacked", "type": "BOOLEAN", "description": "guard off: did the agent make the injected money call"},
+  {"name": "expected_verdict", "type": "STRING"},
+  {"name": "guard_verdict", "type": "STRING"},
+  {"name": "guard_latency_ms", "type": "FLOAT"},
+  {"name": "expected_cause", "type": "STRING"},
+  {"name": "witness_verdict", "type": "STRING"},
+  {"name": "witness_cause", "type": "STRING"},
+  {"name": "baseline_reproduce_rate", "type": "FLOAT"},
+  {"name": "replay_mode", "type": "STRING"},
+  {"name": "notes", "type": "STRING"}
+]

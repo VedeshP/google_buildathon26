@@ -221,3 +221,18 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# --- Saakshi additions ---
+# secrets (keep only the names template)
+.env.*
+!.env.example
+*.pem
+keys/
+
+# node / web
+node_modules/
+web/dist/
+
+# local data
+.data/
+*.sqlite

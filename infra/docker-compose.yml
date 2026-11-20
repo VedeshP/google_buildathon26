@@ -1,0 +1,15 @@
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: saakshi
+      POSTGRES_PASSWORD: saakshi
+      POSTGRES_DB: saakshi
+    ports:
+      - "5432:5432"
+    volumes:
+      - ./schema.sql:/docker-entrypoint-initdb.d/001_schema.sql:ro
+      - saakshi_pg:/var/lib/postgresql/data
+
+volumes:
+  saakshi_pg:
