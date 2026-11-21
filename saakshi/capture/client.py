@@ -41,6 +41,10 @@ class SaakshiClient:
     async def create_run(self, **fields) -> dict:
         return await self._call("POST", "/runs", json=fields)
 
+    async def issue_demo_mandate(self, **fields) -> str:
+        """AP2 demo wallet: an open Payment Mandate (SD-JWT) for the demo user."""
+        return (await self._call("POST", "/ap2/demo-wallet/mandates", json=fields))["sd_jwt"]
+
     async def patch_run(self, run_id: str, **fields) -> dict:
         return await self._call("PATCH", f"/runs/{run_id}", json=fields)
 

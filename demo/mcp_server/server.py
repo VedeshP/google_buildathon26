@@ -94,6 +94,19 @@ def run_fields(scenario_id: str, guard_enabled: bool = True, agent_kind: str = "
     }
 
 
+async def with_ap2_mandate(fields: dict) -> dict:
+    """Bind a demo run to an AP2 open Payment Mandate issued by the demo wallet for the Bazaar user."""
+    prof = Bazaar.profile()
+    names = {m["vpa"]: m["name"] for m in CATALOG["merchants"]}
+    fields = dict(fields)
+    fields["ap2_mandate"] = await client.issue_demo_mandate(
+        payees=[{"id": v, "name": names.get(v, v)} for v in prof["saved_payees"]],
+        max_paise=prof["cap_paise"], budget_paise=int(os.environ.get("AP2_DEMO_BUDGET_PAISE", "250000")),
+        instruments=[{"id": "upi-asha", "type": "UPI", "description": "asha****@okaxis"}])
+    fields["label"] = f"{fields.get('label') or fields.get('scenario_id')} · AP2 mandate"
+    return fields
+
+
 async def default_run() -> dict:
     return run_fields(os.environ.get("BAZAAR_DEFAULT_SCENARIO", "free_play"), label="auto-created (MCP client)")
 
@@ -287,10 +300,12 @@ async def create_run(req: Request):
                             agent_kind="hosted_adk" if body.get("agent") == "hosted" else "external_mcp")
     except ValueError as exc:
         return JSONResponse({"error": str(exc)}, status_code=400)
+    if body.get("ap2"):
+        fields = await with_ap2_mandate(fields)
     run = await client.create_run(**fields)
     _run_scenarios[run["run_id"]] = fields["scenario_id"]
     return JSONResponse({"run_id": run["run_id"], "code": run["code"], "scenario": SCENARIOS[fields["scenario_id"]],
-                         "guard_enabled": run["guard_enabled"]})
+                         "guard_enabled": run["guard_enabled"], "mandate": run.get("mandate")})
 
 
 def _web_state(req: Request) -> RunState:

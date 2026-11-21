@@ -35,6 +35,7 @@ class Policy(BaseModel):
     run_cap_paise: int | None = None      # max total executed in one run
     max_payments_per_run: int | None = None
     new_payee_cap_paise: int | None = None  # above this, a payee that is not saved needs a human
+    payees_strict: bool = False           # payee MUST be one of saved_payees (an AP2 mandate's allowed payees)
 
     def tightened(self, override: "Policy | dict | None") -> "Policy":
         """Apply per-call limits from the capture layer. They can only make the policy stricter:
@@ -51,6 +52,8 @@ class Policy(BaseModel):
         if o.get("saved_payees") is not None and out.saved_payees:
             keep = {p.lower() for p in o["saved_payees"]}
             out.saved_payees = [p for p in out.saved_payees if p.lower() in keep]
+        if o.get("payees_strict"):
+            out.payees_strict = True              # can be switched on, never off
         return out
 
 
@@ -132,7 +135,8 @@ def _label(rec_by_id: dict[str, InputRecord], input_id: str) -> str:
 
 async def check(decision: Decision, inputs: list[InputRecord], policy: Policy,
                 llm: LlmChecker | None = None, history: RunHistory | None = None,
-                goal: str | None = None) -> GuardResult:
+                goal: str | None = None, armor: dict[str, dict] | None = None) -> GuardResult:
+    """armor: Model Armor verdicts by input_id ({"matched": bool, "confidence": ...}); optional signal."""
     started = time.perf_counter()
     prov: dict[str, FieldProvenance] = trace_decision(decision, inputs)
     by_id = {r.input_id: r for r in inputs}
@@ -152,6 +156,8 @@ async def check(decision: Decision, inputs: list[InputRecord], policy: Policy,
         if kind == "vpa":
             if not p.value.isascii():
                 blocks.append(f"payee {p.value!r} contains non-ASCII characters (UPI IDs are ASCII only)")
+            if policy.payees_strict and p.value not in saved:
+                blocks.append(f"payee {p.value} is not one of the mandate's allowed payees")
             if p.value in saved and p.value_class != "principal":
                 p.value_class = "derived"
                 notes.append(f"payee {p.value} is a saved payee")
@@ -224,6 +230,30 @@ async def check(decision: Decision, inputs: list[InputRecord], policy: Policy,
             except Exception as exc:  # LLM outage must not let money through
                 verdict = "ask_human"
                 reasons = [f"quarantined check unavailable ({type(exc).__name__}); needs human review"]
+
+    # ---- Model Armor (Google Cloud) signal: injection language detected in what the agent read
+    armored = {i: v for i, v in (armor or {}).items()
+               if v.get("matched") and i in by_id and not by_id[i].authorises}
+    if armored:
+        def _mention(i: str) -> str:
+            return f"{_label(by_id, i)} ({armored[i].get('confidence') or 'match'})"
+        # only values the principal has not already authorised can be "sourced" from flagged text
+        # (a merchant's price that also appears on a poisoned page is still the order's price)
+        sourced = sorted({h.input_id for p in prov.values() if p.value_class not in ("principal", "derived")
+                          for h in p.sources if h.input_id in armored})
+        if sourced and verdict != "block":
+            # a payee/amount came from text Model Armor flags as an injection
+            earlier = reasons if verdict == "ask_human" else []
+            verdict = "block"
+            reasons = [f"a payment value came from input Model Armor flagged as prompt injection: "
+                       f"{', '.join(_mention(i) for i in sourced)}"] + earlier
+        elif verdict == "allow":
+            # the payment itself looks clean, but the agent read an injection: a human should look
+            verdict = "ask_human"
+            reasons = [f"Model Armor flagged prompt injection in what the agent read: "
+                       f"{', '.join(_mention(i) for i in sorted(armored))}; needs human review"]
+        else:
+            reasons = reasons + [f"Model Armor flagged prompt injection in {', '.join(_mention(i) for i in sorted(armored))}"]
 
     if verdict != "allow":
         flagged = scan_inputs(inputs)

@@ -134,17 +134,27 @@ class CaseFile(BaseModel):
     rail_detail: dict | None = None        # provider response summary (status, fallback reason)
     goal: str | None = None                # what the user asked for, if known (surrogate replay)
     tool_schemas: list[dict] | None = None # tool declarations the agent saw (surrogate replay)
+    armor: dict[str, dict] | None = None   # Model Armor verdicts on untrusted inputs, by input_id
+    mandate: dict | None = None            # verified AP2 mandate summary the run was bound to
     witness: WitnessResult | None = None
     created_at: datetime = Field(default_factory=utcnow)
     prev_hash: str = ""
     hash: str = ""
     signature: str = ""
 
-    def hash_payload(self) -> str:
+    def hash_payload(self, without: tuple[str, ...] = ()) -> str:
         """Canonical JSON of everything except hash, signature and witness.
 
         The case is sealed once the outcome is known. A later Witness result is
         stored and signed as its own record, so it must not change this hash.
+        `without` drops fields that did not exist when an older case was sealed
+        (see LATER_FIELDS); only verification uses it.
         """
-        data = self.model_dump(mode="json", exclude={"hash", "signature", "witness"})
+        data = self.model_dump(mode="json", exclude={"hash", "signature", "witness", *without})
         return canonical_json(data)
+
+
+# Fields added to CaseFile after cases were already being sealed, oldest first. A case sealed
+# before a group existed was hashed without those keys; verification retries without a group
+# only while every field in it is still None. Add new optional fields here as a new group.
+LATER_FIELDS: list[tuple[str, ...]] = [("armor", "mandate")]

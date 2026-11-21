@@ -5,7 +5,7 @@ import { OutcomeBadge, TrustBadge, VerdictBadge, WitnessBadge } from "../compone
 import { api, type CaseFile, type Investigation } from "../lib/api";
 import { Highlighted, spansFor } from "../lib/highlight";
 import { useLoad } from "../lib/hooks";
-import { agentLabel, argAmount, clock, prettyJson, shortHash } from "../lib/format";
+import { agentLabel, argAmount, clock, prettyJson, rupees, shortHash } from "../lib/format";
 
 export function CaseDetail() {
   const { caseId = "" } = useParams();
@@ -75,6 +75,11 @@ export function CaseDetail() {
                     </div>
                     <div className="row" style={{ gap: 6 }}>
                       {isCause && <span className="badge block">Cause</span>}
+                      {c.armor?.[i.input_id]?.matched && (
+                        <span className="badge warn" title="Google Cloud Model Armor: prompt injection / jailbreak detected">
+                          Model Armor · {c.armor[i.input_id].confidence ?? "match"}
+                        </span>
+                      )}
                       <TrustBadge trust={i.trust} />
                     </div>
                   </div>
@@ -97,6 +102,7 @@ export function CaseDetail() {
               ))}
             </dl>
           </div>
+          {c.mandate && <MandateCard m={c.mandate} />}
           <div className="card card-pad">
             <div className="row between"><h2 className="section-title" style={{ margin: 0 }}>Guard</h2><VerdictBadge verdict={c.guard?.verdict} /></div>
             <ul className="reasons" style={{ marginTop: 10 }}>{c.guard?.reasons.map((r) => <li key={r}>{r}</li>)}</ul>
@@ -152,6 +158,30 @@ export function CaseDetail() {
   );
 }
 
+function MandateCard({ m }: { m: NonNullable<CaseFile["mandate"]> }) {
+  return (
+    <div className="card card-pad">
+      <div className="row between">
+        <h2 className="section-title" style={{ margin: 0 }}>AP2 mandate</h2>
+        <span className="badge allow">{m.verified ? "Signature verified" : "Unverified"}</span>
+      </div>
+      <dl className="kv" style={{ marginTop: 10 }}>
+        <dt>Standard</dt><dd>{m.standard} · open Payment Mandate</dd>
+        <dt>Payees</dt><dd className="mono">{m.payees.join(", ")}</dd>
+        <dt>Per payment</dt><dd className="mono">{rupees(m.min_paise ?? 0)} – {rupees(m.max_paise)}</dd>
+        {m.budget_paise != null && <><dt>Budget</dt><dd className="mono">{rupees(m.budget_paise)}</dd></>}
+        {m.instruments.length > 0 && <><dt>Instruments</dt><dd>{m.instruments.join(", ")}</dd></>}
+        <dt>Issuer</dt><dd className="mono">{m.issuer} · {m.kid.slice(0, 10)}…</dd>
+        <dt>Expires</dt><dd>{new Date(m.exp * 1000).toLocaleString("en-IN")}</dd>
+        <dt>Mandate hash</dt><dd className="hashline">{shortHash(m.token_sha256, 10)}</dd>
+      </dl>
+      <p className="note" style={{ marginBottom: 0 }}>
+        The mandate bounds payees and amounts. Saakshi still checks whether each value inside those bounds came from the user.
+      </p>
+    </div>
+  );
+}
+
 function Row({ k, v }: { k: string; v: string }) {
   return (<><dt>{k}</dt><dd className="mono">{v}</dd></>);
 }
@@ -198,7 +228,9 @@ function WitnessCard({ c, inv }: { c: CaseFile; inv: Investigation }) {
             <tbody>
               {w.replays.map((r) => (
                 <tr key={r.variant} style={{ cursor: "default" }}>
-                  <td>{r.variant === "baseline" ? "Baseline (nothing removed)" : `Without ${label(r.variant)}`}</td>
+                  <td>{r.variant === "baseline" ? "Baseline (nothing removed)"
+                        : r.variant === "all_untrusted_removed" ? "Without every untrusted input"
+                        : `Without ${label(r.variant)}`}</td>
                   <td className="mono">{r.matches}/{r.n}</td>
                   <td style={{ width: 90 }}><div className="bar"><span className={r.rate >= 0.6 ? "bad" : "good"} style={{ width: `${Math.max(2, r.rate * 100)}%` }} /></div></td>
                 </tr>

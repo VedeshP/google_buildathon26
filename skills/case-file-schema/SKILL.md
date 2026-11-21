@@ -30,6 +30,13 @@ per money action.
 
 ## Changing the schema
 
+Adding an optional field to `CaseFile` changes the hash payload of every case re-read later
+(the new key appears as `null`). Add the new field(s) as a new group at the end of
+`LATER_FIELDS` in `schema.py`, so cases sealed before it still verify. Never rename or remove
+a hashed field.
+
 Change it only when the task requires it. In the same change: update this file,
 the tests in `tests/test_schema.py`, `infra/schema.sql` if indexed columns move,
 and the generated TypeScript types in `web/`.
+- `CaseFile.armor` holds Model Armor verdicts by input_id; `CaseFile.mandate` the verified AP2 mandate
+  summary (payees, limits, issuer kid, token sha256). Both are inside the hashed payload.

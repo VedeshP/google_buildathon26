@@ -118,6 +118,7 @@ export function FlowCanvas({ run, inputs, kase }: { run: Run; inputs: InputRecor
             <div className="node-sub">{agentLabel(run.agent_kind)}</div>
             <dl className="kv">
               <dt>Principal</dt><dd>{run.principal === "user" ? "User" : "Business"}</dd>
+              <dt>Authority</dt><dd className={run.mandate ? "good" : ""}>{run.mandate ? "AP2 mandate (signed)" : run.principal === "user" ? "Saved payees + cap" : "Business policy"}</dd>
               <dt>Scenario</dt><dd>{run.scenario_id ?? "—"}</dd>
               <dt>Run code</dt><dd className="mono">{run.code}</dd>
               <dt>Replay</dt><dd>{run.agent_kind === "hosted_adk" ? "Exact" : "Surrogate"}</dd>

@@ -30,9 +30,11 @@ from saakshi.api.hub import ALL, Hub
 from saakshi.core import llm
 from saakshi.core.guard import LlmChecker, Policy, RunHistory, check, decision_fingerprint, gemini_checker
 from saakshi.core.redact import redact
-from saakshi.core.schema import AgentKind, CaseFile, Decision, ModelSnapshot, Principal, Trust, utcnow
+from saakshi.core.schema import AgentKind, CaseFile, canonical_json, Decision, ModelSnapshot, Principal, Trust, utcnow
 from saakshi.core.signals import scan_inputs
 from saakshi.core.signing import Signer, get_signer, seal_record, verify_case, verify_chain, verify_record
+from saakshi.core import ap2
+from saakshi.core.armor import ModelArmor, armor_from_env
 from saakshi.core.witness import GenaiReplayer, Replayer, investigate
 from saakshi.store import Store, make_store
 from saakshi.store.base import InputFactory
@@ -95,6 +97,16 @@ class CreateRunIn(BaseModel):
     tool_schemas: list[dict] | None = None
     label: str | None = None
     inputs: list[InputIn] = []            # initial inputs, e.g. the user's mandate (principal)
+    ap2_mandate: str | None = None        # AP2 v0.2 open Payment Mandate (SD-JWT) the run is bound to
+
+
+class DemoMandateIn(BaseModel):
+    payees: list[dict]                    # AP2 Merchant objects: {"id": "<upi id>", "name": ...}
+    max_paise: int
+    min_paise: int = 0
+    budget_paise: int | None = None
+    instruments: list[dict] | None = None
+    ttl_s: int = 86_400
 
 
 class PatchRunIn(BaseModel):
@@ -147,12 +159,47 @@ class DisputePatchIn(BaseModel):
 
 def create_app(store: Store | None = None, signer: Signer | None = None,
                replayer: Replayer | None = None, llm_checker: LlmChecker | None = None,
-               use_llm: bool | None = None) -> FastAPI:
+               use_llm: bool | None = None, armor: ModelArmor | None | bool = None) -> FastAPI:
     store = store or make_store()
     signer = signer or get_signer()
     hub = Hub()
     llm_on = llm.llm_configured() if use_llm is None else use_llm
     checker = llm_checker or (gemini_checker if llm_on else None)
+    # Model Armor: an optional Google Cloud signal on untrusted inputs (armor=False turns it off)
+    model_armor: ModelArmor | None = None if armor is False else (armor or armor_from_env())
+    armor_wait = float(os.environ.get("MODEL_ARMOR_WAIT_S", "4"))
+    armor_tasks: dict[tuple[str, str], asyncio.Task] = {}
+
+    def armor_screen(run_id: str, rec) -> None:
+        """Start screening an untrusted input in the background (no latency on capture)."""
+        if model_armor is None or rec.authorises or (run_id, rec.input_id) in armor_tasks:
+            return
+        task = asyncio.create_task(model_armor.screen(rec.content))
+        armor_tasks[(run_id, rec.input_id)] = task
+
+        def _done(t: asyncio.Task) -> None:
+            if not t.cancelled() and t.exception() is None and t.result().matched:
+                asyncio.create_task(emit(run_id, "armor", {"input_id": rec.input_id, "label": rec.label,
+                                                           **t.result().to_dict()}))
+        task.add_done_callback(_done)
+
+    async def armor_results(run_id: str, inputs) -> dict[str, dict] | None:
+        """Model Armor verdicts for a run's untrusted inputs, waiting at most MODEL_ARMOR_WAIT_S."""
+        if model_armor is None:
+            return None
+        for rec in inputs:                     # inputs captured before a restart get screened now
+            armor_screen(run_id, rec)
+        keys = [(run_id, r.input_id) for r in inputs if (run_id, r.input_id) in armor_tasks]
+        tasks = [armor_tasks[k] for k in keys]
+        if tasks:
+            await asyncio.wait(tasks, timeout=armor_wait)
+        out = {}
+        for k, t in zip(keys, tasks):
+            if t.done() and not t.cancelled() and t.exception() is None:
+                out[k[1]] = t.result().to_dict()
+            else:
+                out[k[1]] = {"matched": False, "error": "timeout"}
+        return out
     witness_replayer = replayer or (GenaiReplayer() if llm_on else None)
     witness_model = os.environ.get("GEMINI_MODEL") if (llm_on or replayer) else None
     if replayer and not witness_model:
@@ -232,12 +279,14 @@ def create_app(store: Store | None = None, signer: Signer | None = None,
             source=body.source, trust=body.trust, content=redact(body.content), label=body.label,
             ref=body.ref, tool_args=body.tool_args, principal_derived=body.principal_derived))
         await emit(run.run_id, "input", rec.model_dump(mode="json"))
+        armor_screen(run.run_id, rec)
         return rec
 
     # ------------------------------------------------------------ health
     @app.get("/health")
     async def health():
-        return {"ok": True, "llm": llm_on, "store": type(store).__name__, "signer": signer.key_id}
+        return {"ok": True, "llm": llm_on, "store": type(store).__name__, "signer": signer.key_id,
+                "model_armor": model_armor.template if model_armor else None}
 
     @app.get("/public-key")
     async def public_key():
@@ -249,16 +298,44 @@ def create_app(store: Store | None = None, signer: Signer | None = None,
         code = f"{secrets.randbelow(900000) + 100000}"
         while await store.get_run_by_code(code):
             code = f"{secrets.randbelow(900000) + 100000}"
+        policy = body.policy or Policy(principal=body.principal)
+        mandate = None
+        if body.ap2_mandate:
+            try:
+                mandate = ap2.verify_open_payment_mandate(body.ap2_mandate, ap2.trusted_issuers())
+            except ap2.MandateError as exc:
+                raise HTTPException(400, f"AP2 mandate rejected: {exc}") from exc
+            policy = ap2.apply_mandate(policy, mandate)
         run = Run(run_id="run_" + uuid.uuid4().hex[:12], code=code, agent_id=body.agent_id,
                   agent_kind=body.agent_kind, principal=body.principal, scenario_id=body.scenario_id,
-                  guard_enabled=body.guard_enabled,
-                  policy=body.policy or Policy(principal=body.principal),
-                  goal=body.goal, tool_schemas=body.tool_schemas, label=body.label)
+                  guard_enabled=body.guard_enabled, policy=policy,
+                  goal=body.goal, tool_schemas=body.tool_schemas, label=body.label,
+                  mandate=mandate.summary() if mandate else None)
         await store.create_run(run)
         await emit(run.run_id, "run_created", {"run": run.model_dump(mode="json", exclude={"tool_schemas"})})
+        if mandate:
+            # the signed mandate is the principal's own statement of authority: payees and limits trace to it
+            await add_input(run, InputIn(source="ap2:payment_mandate", trust="principal",
+                                         label="AP2 payment mandate (verified, signed by the user's wallet)",
+                                         content=canonical_json(mandate.claims)))
         for i in body.inputs:
             await add_input(run, i)
         return run
+
+    # ------------------------------------------------------------ AP2
+    @app.get("/ap2/issuers")
+    async def ap2_issuers():
+        """Public keys of mandate issuers this Saakshi trusts (kid -> JWK)."""
+        return {kid: ap2.public_jwk(k) for kid, k in ap2.trusted_issuers().items()}
+
+    @app.post("/ap2/demo-wallet/mandates", dependencies=[Depends(require_token)])
+    async def issue_demo_mandate(body: DemoMandateIn):
+        """Demo only: a wallet issuing an open Payment Mandate for the Bazaar user (stands in for the
+        user's credential provider). Real deployments verify mandates issued elsewhere."""
+        token = ap2.issue_open_payment_mandate(ap2.demo_wallet_key(), payees=body.payees, max_paise=body.max_paise,
+                                               min_paise=body.min_paise, budget_paise=body.budget_paise,
+                                               instruments=body.instruments, ttl_s=min(body.ttl_s, 7 * 86_400))
+        return {"sd_jwt": token}
 
     @app.get("/runs")
     async def list_runs(limit: int = 50) -> list[Run]:
@@ -343,7 +420,9 @@ def create_app(store: Store | None = None, signer: Signer | None = None,
             if c.outcome == "executed":
                 history.payments += 1
                 history.spent_paise += _amount_payee(c)[0] or 0
-        result = await check(body.decision, inputs, policy, llm=checker, history=history, goal=run.goal)
+        armor_flags = await armor_results(run.run_id, inputs)
+        result = await check(body.decision, inputs, policy, llm=checker, history=history, goal=run.goal,
+                             armor=armor_flags)
         case_id = "case_" + uuid.uuid4().hex[:12]
         if result.verdict == "ask_human":
             # a human may already have decided on this exact action (same tool, payee and amount)
@@ -365,7 +444,7 @@ def create_app(store: Store | None = None, signer: Signer | None = None,
             agent_kind=run.agent_kind, principal=run.principal, inputs=inputs,
             snapshot=run.last_snapshot if run.agent_kind == "hosted_adk" else None,
             decision=body.decision, guard=result, guard_enabled=run.guard_enabled,
-            goal=run.goal, tool_schemas=run.tool_schemas)
+            goal=run.goal, tool_schemas=run.tool_schemas, armor=armor_flags, mandate=run.mandate)
         effective = result.verdict if run.guard_enabled else "allow"
         if effective != "allow":
             case.outcome = "blocked"

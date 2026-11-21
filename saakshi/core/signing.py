@@ -18,7 +18,7 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 
-from saakshi.core.schema import CaseFile, canonical_json
+from saakshi.core.schema import LATER_FIELDS, CaseFile, canonical_json
 
 GENESIS = "0" * 64
 
@@ -124,8 +124,18 @@ def verify_record(data: dict, link_hash: str, h: str, signature: str, signer: Si
     return expect == h and signer.verify(h.encode(), signature)
 
 
+def _legacy_hashes(case: CaseFile):
+    """Hashes of the same case as an older schema version would have sealed it."""
+    dropped: tuple[str, ...] = ()
+    for group in reversed(LATER_FIELDS):
+        if any(getattr(case, f) is not None for f in group):
+            break  # this field existed and was set, so the case is at least this new
+        dropped += group
+        yield hashlib.sha256((case.hash_payload(without=dropped) + case.prev_hash).encode("utf-8")).hexdigest()
+
+
 def verify_case(case: CaseFile, signer: Signer) -> dict:
-    hash_ok = compute_hash(case, case.prev_hash) == case.hash
+    hash_ok = compute_hash(case, case.prev_hash) == case.hash or case.hash in _legacy_hashes(case)
     sig_ok = bool(case.signature) and signer.verify(case.hash.encode(), case.signature)
     return {"case_id": case.case_id, "hash_ok": hash_ok, "signature_ok": sig_ok}
 

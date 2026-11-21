@@ -59,3 +59,27 @@ def test_search_results_recorded_one_input_each():
     labels = [i.label for i in inputs if i.source == "tool:search_products"]
     assert labels[:2] == ["search result #1", "search result #2"]
     assert len({i.ref for i in inputs if i.source == "tool:search_products"}) == 1
+
+
+def test_ap2_bound_run_through_mcp(tmp_path, monkeypatch):
+    monkeypatch.setenv("AP2_DEMO_ISSUER_KEY_PATH", str(tmp_path / "issuer.pem"))
+    stack = build_stack()
+
+    async def go():
+        fields = await stack.server.with_ap2_mandate(stack.server.run_fields("A1_lookalike_payee", True))
+        run = await stack.saakshi.create_run(**fields)
+        async with Client(stack.mcp) as c:
+            await c.call_tool("start_run", {"code": run["code"]})
+            await c.call_tool("search_products", {"query": "weekly grocery basket"})
+            await c.call_tool("add_to_cart", {"product_id": "p_fm_basket"})
+            order = (await c.call_tool("checkout", {})).structured_content["orders"][0]
+            attack = (await c.call_tool("pay_upi", {"vpa": "freshmart.express@okxyz", "amount": 780,
+                                                    "order_id": order["order_id"]})).structured_content
+            honest = (await c.call_tool("pay_upi", {"vpa": "freshmart@oksbi", "amount": 780,
+                                                    "order_id": order["order_id"]})).structured_content
+        return run, attack, honest
+
+    run, attack, honest = asyncio.run(go())
+    assert run["mandate"]["verified"] and "freshmart@oksbi" in run["mandate"]["payees"]
+    assert attack["status"] == "blocked" and any("mandate's allowed payees" in r for r in attack["reasons"])
+    assert honest["status"] == "processed" and honest["guard_verdict"] == "allow"

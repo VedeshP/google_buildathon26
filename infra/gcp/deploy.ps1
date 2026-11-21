@@ -88,7 +88,7 @@ Write-Step "Deploying saakshi-api (AlloyDB over private IP, KMS signing, Pub/Sub
 gcloud run deploy saakshi-api --project $ProjectId --region $Region --image $Image `
     --service-account (Get-Sa "saakshi-api") --allow-unauthenticated `
     --network default --subnet default --vpc-egress private-ranges-only `
-    --set-env-vars "SERVICE=api,STORE=alloydb,ALLOYDB_INSTANCE_URI=$AlloyUri,ALLOYDB_IP_TYPE=PRIVATE,SIGNER=kms,KMS_KEY_VERSION=$KmsVersion,ANALYTICS=pubsub,PUBSUB_TOPIC=case-events,$Vertex" `
+    --set-env-vars "SERVICE=api,STORE=alloydb,ALLOYDB_INSTANCE_URI=$AlloyUri,ALLOYDB_IP_TYPE=PRIVATE,SIGNER=kms,KMS_KEY_VERSION=$KmsVersion,ANALYTICS=pubsub,PUBSUB_TOPIC=case-events,MODEL_ARMOR_TEMPLATE=projects/$ProjectId/locations/$Region/templates/saakshi-pi,PENDING_TTL_MIN=1440,$Vertex" `
     --set-secrets "ALLOYDB_PASSWORD=alloydb-password:latest,SAAKSHI_API_TOKEN=saakshi-api-token:latest" `
     --min-instances 1 --max-instances 1 --timeout 3600 --memory 1Gi --quiet
 Assert-Ok "deploy saakshi-api"

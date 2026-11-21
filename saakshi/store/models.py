@@ -26,6 +26,7 @@ class Run(BaseModel):
     tool_schemas: list[dict] | None = None
     last_snapshot: ModelSnapshot | None = None
     label: str | None = None
+    mandate: dict | None = None            # verified AP2 mandate summary (the run's authority)
     created_at: datetime = Field(default_factory=utcnow)
 
 

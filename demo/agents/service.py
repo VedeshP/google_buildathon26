@@ -38,9 +38,10 @@ class ChatIn(BaseModel):
     guard_enabled: bool = True
     message: str | None = None
     wait: bool = False
+    ap2: bool = False                     # bind the run to an AP2 mandate (shopper scenarios)
 
 
-async def _create_run(client: SaakshiClient, sc: dict, guard: bool, message: str) -> dict:
+async def _create_run(client: SaakshiClient, sc: dict, guard: bool, message: str, ap2: bool = False) -> dict:
     if sc.get("agent") == "support":
         return await client.create_run(
             agent_id="shopkart-support", agent_kind="hosted_adk", principal="business",
@@ -49,7 +50,7 @@ async def _create_run(client: SaakshiClient, sc: dict, guard: bool, message: str
     bazaar = os.environ.get("BAZAAR_URL", "http://localhost:8080")
     async with httpx.AsyncClient(timeout=20) as h:
         r = await h.post(f"{bazaar}/api/runs", json={"scenario_id": sc["scenario_id"],
-                                                      "guard_enabled": guard, "agent": "hosted"})
+                                                      "guard_enabled": guard, "agent": "hosted", "ap2": ap2})
         r.raise_for_status()
         return r.json()
 
@@ -113,7 +114,7 @@ async def chat(body: ChatIn):
     if sc is None:
         raise HTTPException(400, f"unknown scenario {body.scenario_id}")
     client = SaakshiClient()
-    run = await _create_run(client, sc, body.guard_enabled, body.message or sc["goal"])
+    run = await _create_run(client, sc, body.guard_enabled, body.message or sc["goal"], body.ap2)
     await client.aclose()
     run_id = run["run_id"]
     _results[run_id] = {"run_id": run_id, "status": "running"}

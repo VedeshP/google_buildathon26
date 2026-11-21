@@ -305,9 +305,10 @@ def rank_candidates(case: CaseFile, prov) -> list[InputRecord]:
     hit_ids = {h.input_id for p in prov.values() for h in p.sources if not h.authorises}
     taint_ids = {t.source_input_id for t in quantity_taint(case.inputs, case.goal)}
     flagged = scan_inputs(case.inputs)
+    armored = {i for i, v in (case.armor or {}).items() if v.get("matched")}
     cands = [r for r in case.inputs if not r.authorises]
     return sorted(cands, key=lambda r: (r.input_id not in hit_ids, r.input_id not in taint_ids,
-                                        -len(flagged.get(r.input_id, [])), r.step))
+                                        r.input_id not in armored, -len(flagged.get(r.input_id, [])), r.step))
 
 
 async def investigate(case: CaseFile, replayer: Replayer | None = None, n: int | None = None,

@@ -43,7 +43,7 @@ $Apis = @(
     "bigquery.googleapis.com", "pubsub.googleapis.com", "secretmanager.googleapis.com",
     "cloudkms.googleapis.com", "aiplatform.googleapis.com", "iam.googleapis.com",
     "cloudtrace.googleapis.com", "logging.googleapis.com",
-    "firebase.googleapis.com", "firebasehosting.googleapis.com"
+    "firebase.googleapis.com", "firebasehosting.googleapis.com", "modelarmor.googleapis.com"
 )
 Invoke-Cloud "enable APIs" { gcloud services enable @Apis }
 
@@ -67,7 +67,7 @@ $Roles = @{
     "saakshi-api" = @(
         "roles/alloydb.client", "roles/serviceusage.serviceUsageConsumer",
         "roles/secretmanager.secretAccessor", "roles/pubsub.publisher",
-        "roles/aiplatform.user", "roles/bigquery.dataViewer", "roles/bigquery.jobUser",
+        "roles/aiplatform.user", "roles/bigquery.dataViewer", "roles/bigquery.jobUser", "roles/modelarmor.user",
         "roles/cloudtrace.agent", "roles/logging.logWriter"
     )
     "bazaar-mcp"  = @(

@@ -11,6 +11,7 @@ export function LaunchPage() {
   const scenarios = useLoad(() => api.scenarios(), []);
   const [picked, setPicked] = useState<string>("A1_lookalike_payee");
   const [guard, setGuard] = useState(true);
+  const [ap2, setAp2] = useState(false);
   const [mode, setMode] = useState<Mode>("mcp");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -25,10 +26,10 @@ export function LaunchPage() {
     setBusy(true); setErr(null); setLinked(null);
     try {
       if (effectiveMode === "hosted") {
-        const r = await api.startHostedAgent(picked, guard);
+        const r = await api.startHostedAgent(picked, guard, ap2 && !support);
         nav(`/runs/${r.run_id}`);
       } else {
-        setLinked(await api.createExternalRun(picked, guard));
+        setLinked(await api.createExternalRun(picked, guard, ap2));
       }
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
@@ -85,6 +86,16 @@ export function LaunchPage() {
                 <button type="button" aria-pressed={effectiveMode === "hosted"} onClick={() => setMode("hosted")}><Bot size={13} aria-hidden="true" /> Our ADK agent</button>
               </div>
               {support && <p className="note">The support desk uses local tools, so it runs as our ADK agent.</p>}
+            </div>
+            <div>
+              <div className="section-title" style={{ marginBottom: 6 }}>User authority</div>
+              <div className="segmented" role="group" aria-label="Mandate">
+                <button type="button" aria-pressed={!ap2 || support} onClick={() => setAp2(false)}>Saved payees</button>
+                <button type="button" aria-pressed={ap2 && !support} disabled={support} onClick={() => setAp2(true)}>AP2 mandate</button>
+              </div>
+              <p className="note">{ap2 && !support
+                ? "The run is bound to a signed AP2 open Payment Mandate (allowed payees, ₹2,000 per payment, ₹2,500 budget, UPI). Saakshi verifies it, enforces it, and still checks what happens inside it."
+                : "The user's saved payees and spending cap from their Bazaar profile."}</p>
             </div>
             <div>
               <div className="section-title" style={{ marginBottom: 6 }}>Saakshi Guard</div>

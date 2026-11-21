@@ -17,4 +17,6 @@ os.environ.update({
     "AGENT_MODEL": "",
     "SAAKSHI_RATE_LIMIT_PER_MIN": "0",
     "SAAKSHI_REVIEW_TOKEN": "",
+    "MODEL_ARMOR_TEMPLATE": "",
+    "AP2_TRUSTED_ISSUERS": "",
 })
